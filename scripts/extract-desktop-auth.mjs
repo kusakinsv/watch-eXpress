@@ -9,6 +9,7 @@ const CLI = new URL("../tools/express-cli/dist/index.js", import.meta.url).pathn
 
 const EXPR = `(async () => {
   const out = { idb: {}, local: {}, session: {}, errors: [] };
+  let budget = 300000;
   try {
     const dbs = await indexedDB.databases();
     for (const d of dbs) {
@@ -16,24 +17,21 @@ const EXPR = `(async () => {
         const db = await new Promise((res, rej) => { const r = indexedDB.open(d.name); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
         for (const s of [...db.objectStoreNames]) {
           try {
-            const all = await new Promise((res, rej) => { const r = db.transaction(s, 'readonly').objectStore(s).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-            const keys = await new Promise((res, rej) => { const r = db.transaction(s, 'readonly').objectStore(s).getAllKeys(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+            const [all, keys] = await Promise.all([
+              new Promise((res, rej) => { const r = db.transaction(s, 'readonly').objectStore(s).getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }),
+              new Promise((res, rej) => { const r = db.transaction(s, 'readonly').objectStore(s).getAllKeys(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }),
+            ]);
             const recs = all.map((v, i) => {
               const wrap = (v && typeof v === 'object' && 'value' in v) ? v.value : v;
-              return { key: String(keys[i]), value: wrap };
+              let json = null;
+              if (budget > 0) {
+                try { json = JSON.stringify(wrap ?? null, (k, val) => (typeof val === 'string' && val.length > 4000 ? val.slice(0, 4000) : val)); } catch (e) { json = '<unserializable>'; }
+                if (json && json.length > 50000) json = json.slice(0, 50000);
+                budget -= (json ? json.length : 0);
+              }
+              return { key: String(keys[i]), json };
             });
-            const slim = recs.map(r => {
-              const v = r.value;
-              let summary;
-              if (typeof v === 'string') summary = { type: 'string', len: v.length };
-              else if (v && typeof v === 'object') summary = { type: 'object', keys: Object.keys(v).slice(0, 30) };
-              else summary = { type: typeof v };
-              return { key: r.key, summary };
-            });
-            out.idb[d.name + '/' + s] = {
-              records: slim,
-              raw: recs.map(r => ({ key: r.key, value: JSON.parse(JSON.stringify(r.value ?? null, (k, val) => (typeof val === 'string' && val.length > 4000 ? val.slice(0, 4000) : val)) })) }),
-            };
+            out.idb[d.name + '/' + s] = recs;
           } catch (e) { out.errors.push(d.name + '/' + s + ': ' + e.message); }
         }
         db.close();
@@ -43,14 +41,14 @@ const EXPR = `(async () => {
   const grab = st => { const o = {}; for (let i = 0; i < st.length; i++) { const k = st.key(i); o[k] = st.getItem(k); } return o; };
   try { out.local = grab(localStorage); } catch (e) { out.errors.push('localStorage: ' + e.message); }
   try { out.session = grab(sessionStorage); } catch (e) { out.errors.push('sessionStorage: ' + e.message); }
-  return out;
+  return JSON.stringify(out);
 })()`;
 
 async function evaluate(wsUrl) {
-  const ws = new WebSocket(wsUrl);
+  const ws = new WebSocket(wsUrl, { headers: { Origin: "http://127.0.0.1:9222", "User-Agent": "DevTools (Protocol/1.3)" } });
   await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("ws open failed")); });
   const got = new Promise((res, rej) => {
-    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) { if (d.error) rej(new Error(JSON.stringify(d.error))); else res(d.result.result.value); } };
+    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) { if (d.error) rej(new Error(JSON.stringify(d.error))); else if (d.result?.exceptionDetails) rej(new Error("page exc: " + (d.result.exceptionDetails.exception?.description || d.result.exceptionDetails.text || JSON.stringify(d.result.exceptionDetails)).slice(0, 400))); else res(d.result.result.value); } };
     setTimeout(() => rej(new Error("cdp timeout")), 30000);
   });
   ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: EXPR, returnByValue: true, awaitPromise: true } }));
@@ -83,8 +81,13 @@ for (const p of pages) {
   let data;
   try { data = await evaluate(p.webSocketDebuggerUrl); } catch (e) { console.log(`  [skip ${p.url}] ${e.message}`); continue; }
   if (!data) continue;
+  if (typeof data === "string") { try { data = JSON.parse(data); } catch (e) { console.log("  unparseable payload"); continue; } }
   const strings = [];
-  for (const [store, v] of Object.entries(data.idb || {})) for (const rec of v.raw || []) walkStrings(rec.value, [store, rec.key], strings);
+  for (const [store, recs] of Object.entries(data.idb || {})) for (const rec of recs || []) {
+    if (!rec.json) continue;
+    let parsed = rec.json; try { parsed = JSON.parse(rec.json); } catch (e) {}
+    walkStrings(parsed, [store, rec.key], strings);
+  }
   for (const [k, v] of Object.entries(data.local || {})) if (typeof v === "string") strings.push({ path: `localStorage.${k}`, value: v });
   for (const [k, v] of Object.entries(data.session || {})) if (typeof v === "string") strings.push({ path: `sessionStorage.${k}`, value: v });
 
