@@ -23,9 +23,13 @@ cd tools/express-cli; npm install; npm run build
 
 ## Конфигурация
 
-- Сервер eXpress (CTS-хост): см. ниже, фиксируется в Task 2.
+- Сервер eXpress (CTS-хост): `express.ibs.ru` (`config set host express.ibs.ru`;
+  API проверен: `GET /api/v1/settings/server/meta/` → 401 без токена, JSON с
+  токеном). `ets_host`/`web_origin` выводятся из хоста автоматически.
 - Логин: QR-код сканируется мобильным приложением eXpress. Токены и ключи —
   в локальном хранилище `conf` (вне репозитория), в git не попадают.
+  Осторожно: `auth qr` только когда реально нужен (модель ключей — один
+  общий cts-ключ на аккаунт, детали в `tools/express-cli/AGENTS.md`).
 
 ## Как пользоваться
 
