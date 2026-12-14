@@ -1,0 +1,62 @@
+[
+ {
+  "time": "2026-12-14T17:46:16.216Z",
+  "url": "https://express.ibs.ru/api/v1/ad_integration/activations",
+  "method": "GET",
+  "headers": {
+   "authorization": "Bearer «redacted»",
+   "Referer": "",
+   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) eXpress/3.75.56 Chrome/142.0.7444.235 Electron/39.2.7 Safari/537.36"
+  },
+  "body": "",
+  "rid": "32636.68",
+  "status": 200,
+  "response": "{\"status\":\"ok\",\"result\":[{\"active\":true,\"blocked\":false,\"id\":\"b038fe08-b6af-5dd9-96ff-a063fc26d578\",\"device\":\"Desktop 3.75.56\",\"udid\":\"cac955bd-017a-5a35-a9b6-a478b70f1eb9\",\"last_active_at\":\"2026-12-14T17:44:58.000000Z\",\"platform\":\"desktop\",\"device_software\":\"Windows 11\",\"manufacturer\":\"eXpress\",\"app_version\":\"3.75.56\",\"locale\":\"ru\",\"activated_at\":\"2026-10-26T04:54:53.742750Z\",\"blocked_reason\":null},{\"active\":true,\"blocked\":false,\"id\":\"699c8f35-f00e-500f-84a3-c4614e131558\",\"device\":\"iPhone18,2\",\"udid\":\"a04d5762-b8dc-474a-8cf2-f506a5e31b76\",\"last_active_at\":\"2026-12-14T17:43:36.000000Z\",\"platform\":\"ios\",\"device_software\":\"iOS 27.2.1\",\"manufacturer\":\"Apple\",\"app_version\":\"3.79.1+8044\",\"locale\":\"ru\",\"activated_at\":\"2026-10-26T05:46:58.746843Z\",\"blocked_reason\":null}]}",
+  "b64": false
+ },
+ {
+  "time": "2026-12-14T17:46:18.587Z",
+  "url": "https://ru.public.express/api/v1/authentication/qr/web_to_mobile/request",
+  "method": "POST",
+  "headers": {
+   "authorization": "Bearer «redacted»",
+   "Referer": "",
+   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) eXpress/3.75.56 Chrome/142.0.7444.235 Electron/39.2.7 Safari/537.36",
+   "Content-Type": "application/json"
+  },
+  "body": "{\"registration_id\":\"c65cf9fb-a1ca-5065-8df0-bc695b22608e\",\"registration_token\":\"«redacted»\",\"registration_data\":\"fcOTmKMF1VMIvmg4FyyM6Rv+P4c40m/1F4vZ3lmL3Z+M0DgJdUeioJA3XbWUxiFKIWv0e2gpUqeonJ0ziEa0PmGY+UmmThsal6M0M+gk7QvLPHg2rJ4qR84uGsM+AdftjUcWB06MjYlEs6w16o9+nrEHvmXTn6CqZRSxhMX+4OSmc9FDOyAYphZzBhCg+HrdZ6HlnUqFi+XVp3HMR18FBoAqBk4XZDej/k+PpnwggxwZbClLccnmC458+F3BMYWg+dVChAX7E2Z/yGG/rxWO7UdM9Div3NCi8Yx0QNxXALfWBbxrCzzIhCBhcQecVdDBQix0G87W//eLfuy8Yg/oumwyRGeaG2zX9psgApFdNsxq1sie31wxZ1I3RASORPmFlf3oENGIBT3Da0UPfK/qix00cJY3FyuE/dfER5SF/YjLETX/v5B0VylJicT8bTpilJJvezH8hyrVw2GaZBotKYmNRJjwQ+Vc1lJnpZzU5U4AWa/40vbVe7u1XaADZ1KBajw2bS4WLi7p5uOwp60QsunhALFkzi1MP+TtF+XcH/SD+Ie0HOHyfomS6qMgnaq3vvnQKPyzl6T1WLFWsl3fDf58K5eNzr7uuOBd9+QuLhQwnp9b2taBIb+1E85aGtOypdEcT7Bw3cEICz5AktFTFMU9lXh0rGDD7/pbBXZWo0e3y6N1Q11/5U7rLmrjxTX/8NDRvvsPqqDoPe183OYi+GdG4GYs00MjwGcsan5p/rvSIvmpsJTRueI4xwiPJwfue5PbcDZDOOZ4CdhiP0PfCYU49HL9Q3OvDb0TnTYInLFQuYQ6PWAr+910Ydt4mNvTFmlc/HkQFarUcSjdVeNU3EW/J1yViZA8dEU5haJ3KCPhxUQvt951iY/vlOhhGY8lPEyUwD8tWTMXTwmAOZYOPowsdoTNW52U0Q==\"}",
+  "rid": "32636.69",
+  "status": 408,
+  "response": "{\"reason\":\"registration_timeout\",\"status\":\"error\",\"errors\":[],\"error_data\":{}}",
+  "b64": false
+ },
+ {
+  "time": "2026-12-14T17:47:18.594Z",
+  "url": "https://ru.public.express/api/v1/authentication/qr/web_to_mobile/request",
+  "method": "POST",
+  "headers": {
+   "authorization": "Bearer «redacted»",
+   "Referer": "",
+   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) eXpress/3.75.56 Chrome/142.0.7444.235 Electron/39.2.7 Safari/537.36",
+   "Content-Type": "application/json"
+  },
+  "body": "{\"registration_id\":\"0489fc1d-d277-5662-bb7c-e5c93ee3c938\",\"registration_token\":\"«redacted»\",\"registration_data\":\"w9i1xIa18BRhmySe54NF1N4qR7ra9Xjpfz0d7T5ZxI0sNLYbMPl3+1/2ARTqwO/cb880k1A7zyUwUlRd7OkYBNZz1ocZRTejSfgbHu5CATxewBhfPN2crBE1rSXrjSvriUgzn4UHtCivk6i73fMVRD87NhLDDdNHMjR5XltZxgkUXTS/lC6/rtWufV6GcUdRJSggrNnFh+aDZDc4phTa5mOTVIpm1XT1h79usw8gsXvAoNXJ0PKoHrFNY6tlrJCIJOZhW7VAqCpc4fGV3QeoC/shp9KXgTTqNA9DUmFmNIonwVFVpgSXUXJbgx714/bx3+aK6tGrqjZpxgnD6j0KMyJHZsfT9whVkX5aM8PQ7eG137mDbzyrBCsc7YBkmINjsU3Pk7CAbvzOtQaMl4VSoQ70becmbN7T1JQVNfpky+valjAbtk/nPvZptMKVTRNzaYbJWoCXdozSKvwOt1sdzYoySLstui2++OErqI1zRr2sr/JCxgkHLYBbJbqUOx4DyNnANiAibpMBJAGEqqipsEjy/wEMDnUkJGTR3VDw4oFMUJ7rxNzSWt4BAGHSSbThuahOrL24AP/IDS15NXVp/FBOKa9qDPUib4T+DXNucEVkpbGVgjSzamixotaOdEN82KcHVTHEWWfXzIFDnmH0+wcwEoKOc45GjCSFV0rRK2f+gk0kUfo/ezadmL6v8jfBV0ykPDlpQocXuizfgLmg4lvCz4sjyx7YVcRhTSJWeiT4twTH94bsqjYosLNiR2wXu9ygycZdyh55ULPyT0d8n7L3QPKMkBR//RFsZ5FlGJyqRamThpQlVkGZtmXxMV9nqEzxzahlXG5TS9Pj2ldRTdN/TW/Aa4sV2A/rbzG63H01GjVWddYxVDskt7IIYo0cCyAT6wangRs1hvc8Bh83Qet00trW4knESw==\"}",
+  "rid": "32636.70",
+  "status": 408,
+  "response": "{\"reason\":\"registration_timeout\",\"status\":\"error\",\"errors\":[],\"error_data\":{}}",
+  "b64": false
+ },
+ {
+  "time": "2026-12-14T17:48:18.595Z",
+  "url": "https://ru.public.express/api/v1/authentication/qr/web_to_mobile/request",
+  "method": "POST",
+  "headers": {
+   "authorization": "Bearer «redacted»",
+   "Referer": "",
+   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) eXpress/3.75.56 Chrome/142.0.7444.235 Electron/39.2.7 Safari/537.36",
+   "Content-Type": "application/json"
+  },
+  "body": "{\"registration_id\":\"7d44ddd6-dd60-5bca-9710-e02b1835bdbf\",\"registration_token\":\"«redacted»\",\"registration_data\":\"FiG2pwBFTCT52njsQKigsuqWSA4MsNStkt0rfGzjHaMeS31eK2ctu6SgTzXAixqmwjPacXltq8EsDsgFVan5JbuO/2ShvkUJY6BX0DWo2KQUKYyDgmd3sJxXeptJKdHmaJf/usdsd/5xxXG+Oe5105vVJuSflly+I9H2mIByfXlQ4ie0l/+EeqzBZihzbdBFXuICCJOZ5lWyEBSzDoyptnaVT6BJ4/mltVpLTKXe8zotzUJ2vW13LmB8BM72S4QQ11zyeh2k7CFr4uewPBIqCBHtBQLV6bSbnE+OQBTeaDm15myxpawx06zxSY/KaefoGJpETe/TjZP3CCbaILB9XLgjVC67fIj9Benj9IL1gqtaxWkwKr3zGXTCPt+wvpOoeK6oKjk13lA1Sy601F1SkXHcQinv4AKR32XkEdgTIlavS1wjpWC2WnuudnXwcy1etMIQz+DrMQnacJKcU5yVj4laKM8Rf12FfrXnIqkNwddIEvpebgHJ3zWQxk9nB0yAoxX4YqeC1dh5rSTEByM3NJk1wcaDLtyHaymKHEHj4yTOSnqBDe+SnRmW21H0sP9PmVjlRC8OOOBUmJ09H0TXrAspMmoKbNrIKj26hCAFuFxFSvRgdU2BxwcVat64h30CdW5hpuncF6R9uB94BBVXV+NwsxYD/JWrWdVOgvpQnDl+ZkOT94/QtsTrZRvtKuazkxdnNFk8dw3icp+XR3GwFoqNCKKIfcio7GCjeSd5xCEHqJFyPpXR9SJ47Q8eVXj0LZ2GwJKSF6r/LYDGk+CxsAeaClhZSUxS+mu8t2Vh5IL7O455BX901o6bhpCbM5FgFDMsIgEWHotpEs2O7wII4TvElDJs2DgZX7xGBJznmyOHEcxi1sHYm5avy+nB70JwVJeJFusQukVokmXjXIEW/yxdN1x897vLGw==\"}",
+  "rid": "32636.71"
+ }
+]

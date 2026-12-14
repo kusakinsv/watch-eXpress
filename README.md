@@ -23,27 +23,30 @@ cd tools/express-cli; npm install; npm run build
 
 ## Конфигурация
 
-- Сервер eXpress (CTS-хост): `express.ibs.ru` (всё — REST, WS, «ETS» — на одном хосте;
-  `ets_host`/`web_origin` выставлены в `express.ibs.ru`, дефолтный
-  `ets.<domain>` на этом деплое не существует).
+- Сервер eXpress (CTS-хост): `express.ibs.ru` — REST, WS, профиль. **Но шлюз
+  аутентификации/QR (`apigw`/`ETS`) — на `ru.public.express`.** В хранилище CLI
+  (`%APPDATA%\express-cli-nodejs\Config\config.json`) секция `config` обязана быть:
+  `{"host":"express.ibs.ru","ets_host":"ru.public.express","web_origin":"https://express.ibs.ru","qr_register_ets":true}`.
+  Раньше `ets_host` ошибочно стоял `express.ibs.ru` — из-за этого `auth qr` не работал
+  (эндпоинта QR на CTS-хосте нет, он отвечает пустым `204`).
 - TLS: корпоративный self-signed CA. **Все** запуски node — с
   `$env:NODE_OPTIONS='--use-system-ca'` (иначе `fetch failed` / SELF_SIGNED_CERT_IN_CHAIN).
-- Вход через Keycloak; `auth qr`/`auth login` на этом деплое НЕ работают
-  (apigw/ETS-эндпоинты другие). Рабочий способ — перехват живого токена клиента:
+- **Вход — QR-логином** (`auth qr`). Работает с 2026-12-15 после починки форка
+  (переносимость `204/408` в поллите + правильный `ets_host`) и не требует ни
+  перезапуска клиента, ни CDP-порта:
 
 ```powershell
-taskkill /IM eXpress.exe /F
-& "$env:LOCALAPPDATA\Programs\eXpress\eXpress.exe" --remote-debugging-port=9222 "--remote-allow-origins=*"
-# дождаться окна, затем из tools\express-cli:
 cd tools\express-cli; $env:NODE_OPTIONS='--use-system-ca'
-node ..\..\scripts\cdp-capture-token.mjs 90000
+node dist\index.js auth qr
+# открой показанный file://...html, приложение eXpress на телефоне → «Добавить
+# устройство» → скан → подтвердить
 ```
 
-  Скрипт слушает трафик клиента через DevTools-порт, забирает Bearer и кладёт в
-  хранилище CLI (`%APPDATA%\express-cli-nodejs\Config\config.json`). E2E cts-ключ
-  аккаунта засеян один раз (`auth.encryptionKeys.user` из Credential Manager,
-  см. scripts/seed-cli-store.mjs). Токен живёт ~30 мин — при истечении повторить
-  `cdp-capture-token.mjs` (`auth refresh` этот деплой отклоняет 401 — только перезахват).
+  После успешного скана CLI получает **собственную сессию**: токен живёт **8 часов**
+  и **продлевывается сам** (`auth refresh` работает; MCP-сервер продлевает за ~60 мин
+  до истечения). Общий E2E cts-ключ подхватывается из QR-handshake. Повторный вход
+  нужен только если refresh-цепочка потеряна (например, сменили пароль) — один скан QR.
+  Перехват токена через CDP (`scripts/cdp-capture-token.mjs`) больше **не требуется**.
 - Командный канал: **Ai-Coordinator**, chat_id
   `5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f` (участник — только владелец аккаунта).
 
@@ -53,10 +56,10 @@ node ..\..\scripts\cdp-capture-token.mjs 90000
    другого канала). Агент следит каналом: каждое новое сообщение владельца =
    команда; результат приходит в канал с префиксом `⚡ opencode:`. «стоп» /
    «хватит» — остановить слежение.
-2. Токен живёт ~30 минут: при `401` агент предупредит в канал. Обновить:
-   перезапустить клиент с `--remote-debugging-port=9222 "--remote-allow-origins=*"`
-   и прогнать `scripts/cdp-capture-token.mjs` (из `tools\express-cli`, с
-   `$env:NODE_OPTIONS='--use-system-ca'`).
+2. Токен живёт **8 часов** и продлевается автоматически (MCP-сервер обновляет его сам
+   за час до истечения). Каждые полчаса ничего делать не нужно. Если refresh-цепочка
+   всё же потеряна (смена пароля, отзыв сессий) — агент предупредит в канал и попросит
+   один раз просканировать QR (`auth qr`, см. «Конфигурация»).
 
 ## Известные особенности (проверено живьём 14.12.2026)
 
@@ -70,6 +73,12 @@ node ..\..\scripts\cdp-capture-token.mjs 90000
 - Отправленные мостом сообщения не поднимают на телефон push (тот же аккаунт) —
   видно при открытии канала.
 - Фаза 2 (cron-сторож вне интерактивной сессии) — отдельный план.
+- Аутентификация (с 15.12.2026): собственная QR-сессия CLI, `ets_host=ru.public.express`,
+  токен 8 ч + авторотация. Перехват через CDP-порт больше не нужен; скрипты
+  `cdp-capture-token.mjs`/`seed-cli-store.mjs` — запасной путь, не основной.
+- Если мост простаивает больше 8 часов подряд, продление происходит на первом же
+  вызове — но refresh выполняется на ещё живом токене (запас 60 мин), поэтому при
+  регулярном использовании цепочка не рвётся.
 
 ## Проверки
 
