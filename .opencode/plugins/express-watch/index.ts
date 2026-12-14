@@ -1,0 +1,244 @@
+import { Plugin } from "@opencode/plugin";
+import { fileURLToPath } from "node:url";
+import { readFileSync, writeFileSync, statSync, unlinkSync } from "node:fs";
+import { needsRefresh, parseControl, selectNew } from "./core.mjs";
+import { logLine, runCli, toast, tokenExpiresMs } from "./cli.mjs";
+
+const CHAT_ID = "5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f";
+const POLL_MS = 60_000;
+const EXEC_TIMEOUT_MS = 900_000;
+const REFRESH_MARGIN_MS = 3_600_000;
+const TOAST_COOLDOWN_MS = 3_600_000;
+const MAX_SEEN = 500;
+const MAX_BACKLOG = 5;
+
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+const LOG = fileURLToPath(new URL("watch.log", import.meta.url));
+const STATE = fileURLToPath(new URL("state.json", import.meta.url));
+
+interface WatchState {
+  seen: string[];
+  paused: boolean;
+  baseline: boolean;
+  lastToastAt: number;
+}
+
+function readState(): WatchState {
+  try {
+    const raw = JSON.parse(readFileSync(STATE, "utf8"));
+    return {
+      seen: Array.isArray(raw.seen) ? raw.seen : [],
+      paused: raw.paused === true,
+      baseline: raw.baseline === true,
+      lastToastAt: typeof raw.lastToastAt === "number" ? raw.lastToastAt : 0,
+    };
+  } catch {
+    return { seen: [], paused: false, baseline: false, lastToastAt: 0 };
+  }
+}
+
+function saveState(s: WatchState): void {
+  try {
+    writeFileSync(STATE, JSON.stringify(s));
+  } catch (e) {
+    logLine(LOG, "state save failed: " + e);
+  }
+}
+
+function execPrompt(cmd: string): string {
+  return (
+    "Ты — исполнитель одной команды из мессенджера eXpress, канал «Ai-Coordinator» " +
+    `(chat_id ${CHAT_ID}). Выполни команду и отправь ОДИН итоговый ответ в этот канал ` +
+    "инструментом express send_message, начиная его с «⚡ opencode: ». Не следи за каналом " +
+    "(никаких wait_for_messages/циклов/слежения), ждущих инструментов не вызывай. Команда " +
+    "деструктивная или неоднозначная — не выполняй, а отправь в канал запрос уточнения. " +
+    `Команда: """${cmd}"""`
+  );
+}
+
+// The service loads this plugin into several contexts (globalThis not shared) and may
+// hot-reload WITHOUT running cleanup, so the singleton is a lock file refreshed by the
+// holder every tick (heartbeat). A dead holder's lock goes stale in ~2.5 min and any
+// idle instance takes it over on its next tick.
+const LOCK = fileURLToPath(new URL("watch.lock", import.meta.url));
+const LOCK_STALE_MS = 150_000;
+
+export default Plugin.define({
+  id: "express-watch",
+  async setup(ctx: any) {
+    let lockToken: string | null = null;
+    const tryAcquire = (): void => {
+      const token = `${process.pid}-${Math.random().toString(36).slice(2)}`;
+      try {
+        writeFileSync(LOCK, token, { flag: "wx" });
+        lockToken = token;
+        logLine(LOG, "lock acquired");
+        return;
+      } catch {}
+      try {
+        if (Date.now() - statSync(LOCK).mtimeMs > LOCK_STALE_MS) {
+          writeFileSync(LOCK, token);
+          lockToken = token;
+          logLine(LOG, "lock acquired (stale takeover)");
+        }
+      } catch {}
+    };
+    const releaseLock = (): void => {
+      if (!lockToken) return;
+      try {
+        if (readFileSync(LOCK, "utf8") === lockToken) unlinkSync(LOCK);
+      } catch {}
+      lockToken = null;
+    };
+    logLine(LOG, `loaded v${ctx?.app?.version ?? "?"} root=${ROOT}`);
+
+    const state = readState();
+    let offline = false;
+    let failN = 0;
+    let running = false;
+    const backlog: string[] = [];
+    let execBusy = false;
+
+    const send = (text: string) => runCli(["send", "message", CHAT_ID, text]);
+
+    // prompt() resolves as soon as the prompt is ACCEPTED, not when the agent finishes
+    // (observed 14.12). True completion = durable execution event for our session.
+    function waitForEnd(sid: string): Promise<string> {
+      return new Promise((resolve) => {
+        (async () => {
+          try {
+            for await (const ev of ctx.event.subscribe({
+              types: ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"],
+            })) {
+              if (JSON.stringify(ev ?? "").includes(sid)) {
+                resolve(String((ev as any)?.type ?? "ended"));
+                return;
+              }
+            }
+          } catch (e) {
+            logLine(LOG, "event subscription ended: " + e);
+            resolve("sub-error");
+          }
+        })().catch(() => resolve("sub-error"));
+      });
+    }
+
+    async function pumpQueue(): Promise<void> {
+      if (execBusy) return;
+      const cmd = backlog.shift();
+      if (cmd === undefined) return;
+      execBusy = true;
+      try {
+        const s: any = await ctx.session.create({ location: { directory: ROOT } });
+        logLine(LOG, `exec start session=${s?.id ?? "?"} cmd=${JSON.stringify(cmd.slice(0, 120))}`);
+        const ended = waitForEnd(String(s?.id ?? ""));
+        await ctx.session.prompt({ sessionID: s.id, text: execPrompt(cmd) });
+        const timeout = new Promise<"timeout">((res) => setTimeout(() => res("timeout"), EXEC_TIMEOUT_MS));
+        const raced = await Promise.race([ended, timeout]);
+        logLine(LOG, `exec ${raced} session=${s?.id ?? "?"}`);
+        if (raced === "timeout") logLine(LOG, "exec timeout, releasing queue");
+      } catch (e) {
+        logLine(LOG, "exec error: " + e);
+      } finally {
+        execBusy = false;
+        void pumpQueue();
+      }
+    }
+
+    async function tick(): Promise<void> {
+      if (running) return;
+      running = true;
+      try {
+        if (!lockToken) {
+          tryAcquire();
+          if (!lockToken) return;
+        } else {
+          try {
+            writeFileSync(LOCK, lockToken);
+          } catch {
+            lockToken = null;
+            return;
+          }
+        }
+        if (needsRefresh(tokenExpiresMs(), Date.now(), REFRESH_MARGIN_MS)) {
+          const r = await runCli(["auth", "refresh"]);
+          logLine(LOG, "auth refresh code=" + r.code + (r.ok ? "" : " " + (r.stderr || r.stdout).slice(0, 200)));
+        }
+        const poll = await runCli(["messages", "list", CHAT_ID, "-n", "50", "-o", "json"]);
+        let msgs: any[] | null = null;
+        if (poll.ok) {
+          try {
+            const parsed = JSON.parse(poll.stdout);
+            if (Array.isArray(parsed)) msgs = parsed;
+          } catch {}
+        }
+        if (!msgs) {
+          failN++;
+          const blob = (poll.stdout + poll.stderr).toLowerCase();
+          if (!offline && (blob.includes("401") || blob.includes("unauthorized") || blob.includes("invalid token"))) {
+            offline = true;
+            logLine(LOG, "OFFLINE: auth rejected by server");
+            if (Date.now() - state.lastToastAt > TOAST_COOLDOWN_MS) {
+              state.lastToastAt = Date.now();
+              saveState(state);
+              toast("eXpress watch", "Сессия истекла — нужен QR-скан: auth qr");
+            }
+          } else if (!offline && failN === 1) {
+            logLine(LOG, `poll failed: code=${poll.code} err=${(poll.stderr || poll.stdout).slice(0, 300)}`);
+          }
+          return;
+        }
+        if (offline || failN > 0) {
+          const wasOffline = offline;
+          offline = false;
+          failN = 0;
+          logLine(LOG, "ONLINE");
+          if (wasOffline) void send("⚡ opencode: сторож вернулся");
+        }
+        const fresh = selectNew(msgs, state.seen);
+        state.seen = [...state.seen, ...msgs.map((m) => m.sync_id)].slice(-MAX_SEEN);
+        if (!state.baseline) {
+          state.baseline = true;
+          saveState(state);
+          logLine(LOG, `baseline recorded: ${msgs.length} msgs`);
+          return;
+        }
+        saveState(state);
+        if (state.paused) return;
+        for (const m of fresh) {
+          const control = parseControl(m.body);
+          if (control === "stop") {
+            state.paused = true;
+            saveState(state);
+            void send("⚡ opencode: сторож на паузе");
+            continue;
+          }
+          if (control === "start") {
+            state.paused = false;
+            saveState(state);
+            void send("⚡ opencode: сторож активен");
+            continue;
+          }
+          if (backlog.length >= MAX_BACKLOG) {
+            void send("⚡ opencode: занят, подожди");
+            continue;
+          }
+          backlog.push(m.body.trim());
+          void pumpQueue();
+        }
+      } catch (e) {
+        logLine(LOG, "tick error: " + e);
+      } finally {
+        running = false;
+      }
+    }
+
+    void tick();
+    const timer = setInterval(() => void tick(), POLL_MS);
+    return () => {
+      clearInterval(timer);
+      releaseLock();
+      logLine(LOG, "unloaded (lock released)");
+    };
+  },
+});

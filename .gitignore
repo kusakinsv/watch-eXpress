@@ -4,3 +4,7 @@ tools/
 .idea/
 scripts/cdp-dump-*.json
 scripts/.secret-signatures.json
+.opencode/plugins/express-watch/state.json
+.opencode/plugins/express-watch/watch.log
+.opencode/plugins/express-watch/watch.lock
+
