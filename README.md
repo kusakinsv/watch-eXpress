@@ -43,7 +43,7 @@ node ..\..\scripts\cdp-capture-token.mjs 90000
   хранилище CLI (`%APPDATA%\express-cli-nodejs\Config\config.json`). E2E cts-ключ
   аккаунта засеян один раз (`auth.encryptionKeys.user` из Credential Manager,
   см. scripts/seed-cli-store.mjs). Токен живёт ~30 мин — при истечении повторить
-  `cdp-capture-token.mjs` (или `auth refresh`, если работает).
+  `cdp-capture-token.mjs` (`auth refresh` этот деплой отклоняет 401 — только перезахват).
 - Командный канал: **Ai-Coordinator**, chat_id
   `5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f` (участник — только владелец аккаунта).
 
@@ -70,3 +70,14 @@ node ..\..\scripts\cdp-capture-token.mjs 90000
 - Отправленные мостом сообщения не поднимают на телефон push (тот же аккаунт) —
   видно при открытии канала.
 - Фаза 2 (cron-сторож вне интерактивной сессии) — отдельный план.
+
+## Проверки
+
+- `node scripts/mcp-smoke.mjs` — MCP сервер поднимается, ключевые инструменты есть,
+  профиль активен (т.е. токен жив).
+- `node scripts/verify-no-secrets.mjs` — история git на сигнатуры реальных ключей.
+  Сигнатуры (`scripts/.secret-signatures.json`, gitignored) генерируются из
+  Credential Manager этой машины: `node scripts/make-secret-signatures.mjs`; на
+  чужом клоне без этого файла проверка честно откажется запускаться (канарейка
+  работоспособности механизма при этом отрабатывает).
+

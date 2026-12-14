@@ -111,8 +111,13 @@ for (const p of pages) {
     } else console.log("  cts key body найден, publicKeyId — нет");
   }
   if (!token || !cts) {
-    dumpPath = new URL(`./cdp-dump-${Date.now()}.json`, import.meta.url).pathname.replace(/^\/(\w:)/, "$1");
-    await (await import("node:fs/promises")).writeFile(dumpPath, JSON.stringify(data, null, 1));
+    // Дамп с секретами — за пределы дерева репозитория (в %TEMP%\opencode)
+    const { mkdir, writeFile } = await import("node:fs/promises");
+    const os = await import("node:os");
+    const dir = (os.tmpdir() + "\\opencode").replace(/\\\\/g, "\\");
+    await mkdir(dir, { recursive: true });
+    dumpPath = `${dir}\\cdp-dump-${Date.now()}.json`;
+    await writeFile(dumpPath, JSON.stringify(data, null, 1));
     console.log(`  structure dumped (values up to 4000 chars!) to ${dumpPath} — секреты, НЕ коммитить`);
   }
   if (token && cts) break;

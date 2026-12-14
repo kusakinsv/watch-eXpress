@@ -1,6 +1,8 @@
-// Смоук MCP-сервера: initialize + tools/list через stdio (без OpenCode).
+// Смоук MCP-сервера: initialize + tools/list + contacts_self через stdio (без OpenCode).
 import { spawn } from "node:child_process";
-const child = spawn("node", ["C:\\.ai-dev\\eXpressBot\\tools\\express-cli\\dist\\index.js", "mcp"], {
+import { fileURLToPath } from "node:url";
+const CLI = fileURLToPath(new URL("../tools/express-cli/dist/index.js", import.meta.url));
+const child = spawn("node", [CLI, "mcp"], {
   env: { ...process.env, NODE_OPTIONS: "--use-system-ca" }, stdio: ["pipe", "pipe", "inherit"],
 });
 let buf = "";
@@ -21,12 +23,19 @@ child.stdout.on("data", (d) => {
     try { const m = JSON.parse(line); if (m.id && pending.has(m.id)) { pending.get(m.id)(m.result); pending.delete(m.id); } } catch (e) {}
   }
 });
+const fail = (msg) => { console.error("SMOKE FAIL:", msg); child.kill(); process.exit(1); };
 await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "smoke", version: "0" } });
 await rpc("notifications/initialized", null, true);
 const tools = await rpc("tools/list", {});
-console.log("tools:", tools.tools.map((t) => t.name).join(", "));
+if (!tools?.tools?.length) fail("tools/list пуст");
+const names = tools.tools.map((t) => t.name);
+for (const need of ["send_message", "messages_list", "wait_for_messages", "contacts_self"])
+  if (!names.includes(need)) fail(`нет инструмента ${need}`);
 const self = await rpc("tools/call", { name: "contacts_self", arguments: {} });
-const txt = JSON.stringify(self).slice(0, 200);
-console.log("contacts_self:", /name|Кусакин|error/.test(txt) ? txt : txt);
+if (self?.isError) fail("contacts_self ошибка: " + JSON.stringify(self).slice(0, 300));
+let profile = null;
+try { profile = JSON.parse(self.content?.[0]?.text || "null"); } catch (e) {}
+if (profile?.active !== true) fail("профиль не активен (токен?): " + JSON.stringify(self).slice(0, 300));
+console.log(`OK: tools=${names.length}, профиль активен`);
 child.kill();
 process.exit(0);

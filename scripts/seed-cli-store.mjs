@@ -13,8 +13,8 @@ const keytar = require("C:\\Users\\SKusakin\\AppData\\Local\\Programs\\eXpress\\
 const SERVICE = "eXpress desktop";
 const get = async (k) => (await keytar.getPassword(SERVICE, k)) || "";
 
-// хранилище conf(express-cli) = обычный JSON
-const CONF_DIR = path.join(process.env.APPDATA, "express-cli");
+// хранилище conf(projectName:"express-cli") на Windows = %APPDATA%\express-cli-nodejs\Config\config.json
+const CONF_DIR = path.join(process.env.APPDATA, "express-cli-nodejs", "Config");
 const CONF_FILE = path.join(CONF_DIR, "config.json");
 fs.mkdirSync(CONF_DIR, { recursive: true });
 const storeData = fs.existsSync(CONF_FILE) ? JSON.parse(fs.readFileSync(CONF_FILE, "utf8")) : {};
@@ -49,7 +49,19 @@ if (!cts) { console.log("НЕТ cts-ключа — стоп"); process.exit(2); 
 console.log("cts key id:", cts.id);
 
 // signing/encryption CLI-пары (минтим — apigw-эндпоинты не трогаем), серверные — из клиента
-const signing = { keyId: crypto.randomUUID(), privateKey: nacl.sign.keyPair() };
+// sign-ключ берём аккаунтный (сервер отвергает подписи сгенерированных ключей:
+// message_new_error/invalid_keys), пара шифрования — своя
+let signing;
+const signPriv = kv.signKeys?.private?.body ? Buffer.from(kv.signKeys.private.body, "base64") : null;
+if (signPriv && (signPriv.length === 32 || signPriv.length === 64)) {
+  const kp = signPriv.length === 32
+    ? nacl.sign.keyPair.fromSeed(new Uint8Array(signPriv))
+    : nacl.sign.keyPair.fromSecretKey(new Uint8Array(signPriv));
+  signing = { keyId: String(kv.signKeys.private.id || kv.signKeys.private.publicKeyId || crypto.randomUUID()), privateKey: kp };
+} else {
+  console.log("ВНИМАНИЕ: аккаунтный sign-ключ не найден, генерирую новый — отправка будет отклонена");
+  signing = { keyId: crypto.randomUUID(), privateKey: nacl.sign.keyPair() };
+}
 const enc = nacl.box.keyPair();
 let serverPub = new Uint8Array(32), serverId = "";
 try {
@@ -70,7 +82,7 @@ store.set("apigwKeys", JSON.stringify({
 const token = ctsToken || authToken;
 store.set("authToken", token);
 if (refreshToken) store.set("refreshToken", refreshToken);
-store.set("tokenExpiresAt", Date.now() + 30 * 60 * 1000);
+store.set("tokenExpiresAt", Date.now() + 25 * 60 * 1000);
 store.flush();
 console.log("store seeded: token(len", token.length + ") refresh:", refreshToken ? "yes" : "no", "apigwKeys: yes");
 
@@ -91,7 +103,7 @@ if (r.status === 401 && refreshToken) {
     if (res.cts_access_token) {
       store.set("authToken", res.cts_access_token);
       if (res.refresh_token) store.set("refreshToken", res.refresh_token);
-      store.set("tokenExpiresAt", Date.now() + 30 * 60 * 1000);
+      store.set("tokenExpiresAt", Date.now() + 25 * 60 * 1000);
       store.flush();
       const r2 = await fetch(`https://${cfgHost}/api/v1/phonebook/profiles/self`, { headers: { Authorization: `Bearer ${res.cts_access_token}` } });
       console.log("profiles/self после refresh:", r2.status);
