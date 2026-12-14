@@ -204,7 +204,6 @@ export default Plugin.define({
           return;
         }
         saveState(state);
-        if (state.paused) return;
         for (const m of fresh) {
           const control = parseControl(m.body);
           if (control === "stop") {
@@ -219,6 +218,7 @@ export default Plugin.define({
             void send("⚡ opencode: сторож активен");
             continue;
           }
+          if (state.paused) continue; // команды во время паузы гасятся, control — выше
           if (backlog.length >= MAX_BACKLOG) {
             void send("⚡ opencode: занят, подожди");
             continue;

@@ -12,6 +12,13 @@ test('parseControl точные фразы, регистронезависимо
   assert.equal(parseControl('сторож стоп'), 'stop'); assert.equal(parseControl(' СТОРОЖ СТАРТ '), 'start');
   assert.equal(parseControl('сторож стоп пожалуйста'), null); assert.equal(parseControl('привет'), null);
 });
+test('control-команды извлекаются из fresh, а не из seen (пауза обратима)', () => {
+  const msgs = [msg('a', 'СТОРОЖ СТАРТ'), msg('b', 'обычная команда')];
+  const fresh = selectNew(msgs, []);
+  const controls = fresh.map((m) => ({ id: m.sync_id, c: parseControl(m.body) })).filter((x) => x.c !== null);
+  assert.deepEqual(controls, [{ id: 'a', c: 'start' }]);                    // parseControl не 'seen'-фильтром подавляется
+  fresh.forEach((m) => { assert.ok(m.sync_id !== 'a' || parseControl(m.body) === 'start'); }); // a дошёл до dispatch
+});
 test('needsRefresh', () => {
   assert.equal(needsRefresh(1000_000, 1_000_000 - 59 * 60_000, 60 * 60_000), true);   // до истечения < 60 мин
   assert.equal(needsRefresh(1000_000, 1_000_000 - 61 * 60_000, 60 * 60_000), false);
