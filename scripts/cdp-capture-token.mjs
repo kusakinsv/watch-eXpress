@@ -39,6 +39,7 @@ async function harvest(ws, ms) {
     }
   };
   send("Network.enable");
+  send("Network.setAttachDebugging", { maxTotalBufferSize: 50000000, maxResourceBufferSize: 10000000 });
   const t0 = Date.now();
   while (Date.now() - t0 < ms) {
     if (found.size) {
