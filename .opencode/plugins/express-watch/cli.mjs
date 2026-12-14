@@ -10,7 +10,9 @@ export function runCli(args, timeoutMs = 30_000, entry = CLI_ENTRY) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn(process.execPath, entry === null ? args : [entry, ...args], {
+      // process.execPath inside the OpenCode service is opencode.exe (Bun bundle), NOT node —
+      // spawning it runs the opencode CLI with our args as its own flags. Use PATH 'node' (14.12.2026).
+      child = spawn('node', entry === null ? args : [entry, ...args], {
         env: { ...process.env, NODE_OPTIONS: (process.env.NODE_OPTIONS ? process.env.NODE_OPTIONS + ' ' : '') + '--use-system-ca' },
       });
     } catch (e) {
