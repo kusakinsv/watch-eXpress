@@ -3,3 +3,4 @@ tools/
 *.env
 .idea/
 scripts/cdp-dump-*.json
+scripts/.secret-signatures.json
