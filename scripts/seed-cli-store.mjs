@@ -57,7 +57,8 @@ if (signPriv && (signPriv.length === 32 || signPriv.length === 64)) {
   const kp = signPriv.length === 32
     ? nacl.sign.keyPair.fromSeed(new Uint8Array(signPriv))
     : nacl.sign.keyPair.fromSecretKey(new Uint8Array(signPriv));
-  signing = { keyId: String(kv.signKeys.private.id || kv.signKeys.private.publicKeyId || crypto.randomUUID()), privateKey: kp };
+  signing = { keyId: String(kv.signKeys.private.id || kv.signKeys.private.publicKeyId || ""), privateKey: kp };
+  if (!signing.keyId) { console.log("ВНИМАНИЕ: у аккаунтного sign-ключа нет id — сервер может отвергнуть подпись"); signing.keyId = crypto.randomUUID(); }
 } else {
   console.log("ВНИМАНИЕ: аккаунтный sign-ключ не найден, генерирую новый — отправка будет отклонена");
   signing = { keyId: crypto.randomUUID(), privateKey: nacl.sign.keyPair() };
