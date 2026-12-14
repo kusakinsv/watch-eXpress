@@ -1,0 +1,71 @@
+import { spawn } from 'node:child_process';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+
+export const CLI_ENTRY = fileURLToPath(new URL('../../../tools/express-cli/dist/index.js', import.meta.url));
+export const STORE_PATH = join(process.env.APPDATA ?? '', 'express-cli-nodejs', 'Config', 'config.json');
+
+export function runCli(args, timeoutMs = 30_000, entry = CLI_ENTRY) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(process.execPath, entry === null ? args : [entry, ...args], {
+        env: { ...process.env, NODE_OPTIONS: (process.env.NODE_OPTIONS ? process.env.NODE_OPTIONS + ' ' : '') + '--use-system-ca' },
+      });
+    } catch (e) {
+      resolve({ ok: false, stdout: '', stderr: String(e), code: -1 });
+      return;
+    }
+    let stdout = '';
+    let stderr = '';
+    let done = false;
+    const finish = (code) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve({ ok: code === 0, stdout, stderr, code });
+    };
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch {}
+      finish(-2);
+    }, timeoutMs);
+    timer.unref?.();
+    child.stdout?.on('data', (d) => (stdout += d));
+    child.stderr?.on('data', (d) => (stderr += d));
+    child.on('error', (e) => { stderr += String(e); finish(-1); });
+    child.on('close', (code) => finish(code));
+  });
+}
+
+export function tokenExpiresMs(storePath = STORE_PATH) {
+  try {
+    const raw = JSON.parse(readFileSync(storePath, 'utf8'));
+    const v = raw?.tokenExpiresAt;
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    const t = Date.parse(v ?? '');
+    return Number.isNaN(t) ? null : t;
+  } catch {
+    return null;
+  }
+}
+
+export function toast(title, text) {
+  try {
+    const esc = (s) => String(s).replace(/['"`$;]/g, '');
+    const ps =
+      "Add-Type -AssemblyName System.Windows.Forms;" +
+      `$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Information;$n.Visible=$true;` +
+      `$n.BalloonTipTitle='${esc(title)}';$n.BalloonTipText='${esc(text)}';$n.ShowBalloonTip(5000);` +
+      'Start-Sleep 6;$n.Visible=$false;$n.Dispose()';
+    const c = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], { stdio: 'ignore' });
+    c.on('error', () => {});
+    c.unref();
+  } catch {}
+}
+
+export function logLine(file, line) {
+  try {
+    appendFileSync(file, new Date().toISOString() + ' ' + line + '\n');
+  } catch {}
+}
