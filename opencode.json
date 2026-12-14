@@ -1,0 +1,11 @@
+{
+  "$schema": "https://opencode.ai/config/schema.json",
+  "mcp": {
+    "express": {
+      "type": "local",
+      "command": ["node", "C:\\.ai-dev\\eXpressBot\\tools\\express-cli\\dist\\index.js", "mcp"],
+      "environment": { "NODE_OPTIONS": "--use-system-ca" },
+      "enabled": true
+    }
+  }
+}
