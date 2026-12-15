@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
@@ -70,6 +70,43 @@ export function logLine(file, line) {
   try {
     appendFileSync(file, new Date().toISOString() + ' ' + line + '\n');
   } catch {}
+}
+
+/**
+ * Атомарный захват lock-файла: wx-создание; иначе — только stale-перехват с
+ * перечиткой (победитель ровно один: проигравший увидит в файле чужой токен).
+ */
+export function tryClaimLock(lockFile, token, nowMs, staleMs) {
+  try {
+    writeFileSync(lockFile, token, { flag: 'wx' });
+    return true;
+  } catch {}
+  try {
+    if (nowMs - statSync(lockFile).mtimeMs <= staleMs) return false;
+    writeFileSync(lockFile, token);
+    return readFileSync(lockFile, 'utf8') === token;
+  } catch {
+    return false;
+  }
+}
+
+/** Перечитать state.json в живой объект (после захвата замка). Битый/отсутствующий
+ *  файл — false, текущие поля сохранены. */
+export function reloadState(state, path) {
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8'));
+    Object.assign(state, {
+      seen: Array.isArray(raw.seen) ? raw.seen : state.seen,
+      paused: raw.paused === true,
+      baseline: raw.baseline === true,
+      lastToastAt: typeof raw.lastToastAt === 'number' ? raw.lastToastAt : state.lastToastAt,
+      lastActivityAt: typeof raw.lastActivityAt === 'number' ? raw.lastActivityAt : state.lastActivityAt,
+      watchChatId: typeof raw.watchChatId === 'string' && raw.watchChatId ? raw.watchChatId : null,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

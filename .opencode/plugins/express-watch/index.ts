@@ -1,9 +1,9 @@
 import { Plugin } from "@opencode/plugin";
 import { fileURLToPath } from "node:url";
-import { readFileSync, writeFileSync, statSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { hostname } from "node:os";
-import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, SELF_PREFIX } from "./core.mjs";
-import { logLine, runCli, toast, tokenExpiresMs, spawnQr } from "./cli.mjs";
+import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, extractQrPage, SELF_PREFIX } from "./core.mjs";
+import { logLine, runCli, toast, tokenExpiresMs, spawnQr, tryClaimLock, reloadState } from "./cli.mjs";
 
 const CHAT_ID = "5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f"; // канал по умолчанию до переезда (фолбэк)
 const EXEC_TIMEOUT_MS = 900_000;
@@ -74,22 +74,16 @@ const LOCK_STALE_MS = 150_000;
 export default Plugin.define({
   id: "express-watch",
   async setup(ctx: any) {
+    const state = readState();
     let lockToken: string | null = null;
     const tryAcquire = (): void => {
       const token = `${process.pid}-${Math.random().toString(36).slice(2)}`;
-      try {
-        writeFileSync(LOCK, token, { flag: "wx" });
+      if (tryClaimLock(LOCK, token, Date.now(), LOCK_STALE_MS)) {
         lockToken = token;
         logLine(LOG, "lock acquired");
-        return;
-      } catch {}
-      try {
-        if (Date.now() - statSync(LOCK).mtimeMs > LOCK_STALE_MS) {
-          writeFileSync(LOCK, token);
-          lockToken = token;
-          logLine(LOG, "lock acquired (stale takeover)");
-        }
-      } catch {}
+        // stale-takeover: предыдущий держатель мог продвинуть seen/watchChatId — берём его состояние
+        if (reloadState(state, STATE)) logLine(LOG, "state reloaded on claim");
+      }
     };
     const releaseLock = (): void => {
       if (!lockToken) return;
@@ -100,7 +94,6 @@ export default Plugin.define({
     };
     logLine(LOG, `loaded v${ctx?.app?.version ?? "?"} root=${ROOT}`);
 
-    const state = readState();
     let offline = false;
     let failN = 0;
     let running = false;
@@ -108,6 +101,7 @@ export default Plugin.define({
     let execBusy = false;
     let qrProc: { kill(): void } | null = null;
     let lastQrSpawnAt = 0;
+    let qrPageLogged = false;
 
     const chat = () => state.watchChatId ?? CHAT_ID;
     const send = (text: string) => {
@@ -176,20 +170,28 @@ export default Plugin.define({
           }
         }
         const exp = tokenExpiresMs();
-        if ((exp == null || exp < Date.now()) && !qrProc && Date.now() - lastQrSpawnAt > QR_BACKOFF_MS) {
-          lastQrSpawnAt = Date.now();
-          logLine(LOG, "no valid token: spawning auth qr");
-          qrProc = spawnQr(
-            (s) => {
-              logLine(LOG, "qr: " + String(s).trim());
-              const m = String(s).match(/file:\/\/\/\S*express-qr-\S*\.html/);
-              if (m) toast("eXpress watch", "QR для скана открыт в браузере: " + m[0]);
-            },
-            (code) => {
-              logLine(LOG, "auth qr exit code=" + code);
-              qrProc = null;
-            },
-          );
+        if (exp == null || exp < Date.now()) {
+          // Нет сессии: только QR (refresh/poll всё равно бы падали каждый тик).
+          // Сырой вывод auth qr НЕ логируем: там QR-арт = секретный payload.
+          if (!qrProc && Date.now() - lastQrSpawnAt > QR_BACKOFF_MS) {
+            lastQrSpawnAt = Date.now();
+            logLine(LOG, "no valid token: spawning auth qr");
+            qrProc = spawnQr(
+              (s) => {
+                const page = extractQrPage(String(s));
+                if (page && !qrPageLogged) {
+                  qrPageLogged = true;
+                  logLine(LOG, "qr page: " + page);
+                  toast("eXpress watch", "QR для скана открыт в браузере: " + page);
+                }
+              },
+              (code) => {
+                logLine(LOG, "auth qr exit code=" + code);
+                qrProc = null;
+                qrPageLogged = false;
+              },
+            );
+          }
           return;
         }
         if (needsRefresh(tokenExpiresMs(), Date.now(), REFRESH_MARGIN_MS)) {

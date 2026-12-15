@@ -39,6 +39,13 @@ export function dedupe(list) {
   return [...new Set(list)];
 }
 
+/** Из сырого вывода `auth qr` берём только ссылку на HTML-страницу QR; QR-арт (секретный
+ *  payload в юникод-блоках) в лог попадать не должен. */
+export function extractQrPage(text) {
+  const m = String(text ?? '').match(/file:\/\/\/\S*express-qr-\S*\.html/);
+  return m ? m[0] : null;
+}
+
 export function nextDelay(now, lastActivityAt, opts = {}) {
   const { activeMs = POLL_ACTIVE_MS, idleMs = POLL_IDLE_MS, windowMs = ACTIVE_WINDOW_MS } = opts;
   return now - (lastActivityAt || 0) < windowMs ? activeMs : idleMs;

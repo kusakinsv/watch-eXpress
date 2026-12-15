@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { isSelf, selectNew, parseControl, needsRefresh, dedupe, nextDelay, machineTag, SELF_PREFIX } from '../../.opencode/plugins/express-watch/core.mjs';
+import { isSelf, selectNew, parseControl, needsRefresh, dedupe, nextDelay, machineTag, extractQrPage, SELF_PREFIX } from '../../.opencode/plugins/express-watch/core.mjs';
 const msg = (id, body, extra = {}) => ({ sync_id: id, body, sender: '860bf8b7-d8a6-53a7-ae85-fec227e8f3a8', inserted_at: '2026-12-14T18:08:10Z', decrypted: true, type: 'text', ...extra });
 test('isSelf толерантно: старый и жирный префиксы, любой регистр; чужое — false', () => {
   assert.equal(isSelf('⚡ opencode: раз'), true);
@@ -41,6 +41,14 @@ test('nextDelay: после активности — активный интер
 test('machineTag: короткий hostname как есть, длинный — 8 hex sha256', () => {
   assert.equal(machineTag('SKUSAKIN-PC'), 'SKUSAKIN-PC');
   assert.match(machineTag('оченьдлинноехостимякорпорации'), /^[0-9a-f]{8}$/);
+});
+test('extractQrPage: ловит только file-URL страницы QR, артефакты QR-арта — null', () => {
+  assert.equal(
+    extractQrPage('blah\n  file:///C:/Users/x/AppData/Local/Temp/express-qr-abc.html\nmore'),
+    'file:///C:/Users/x/AppData/Local/Temp/express-qr-abc.html',
+  );
+  assert.equal(extractQrPage('⣿⣀⣿⣀ junk ⡀⡀'), null);
+  assert.equal(extractQrPage(null), null);
 });
 test('needsRefresh', () => {
   assert.equal(needsRefresh(1000_000, 1_000_000 - 59 * 60_000, 60 * 60_000), true);   // до истечения < 60 мин
