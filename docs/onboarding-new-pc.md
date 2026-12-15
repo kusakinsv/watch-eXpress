@@ -7,9 +7,12 @@
    (CLI/MCP работают с `NODE_OPTIONS=--use-system-ca`).
 4. Телефон с приложением eXpress в ТОМ ЖЕ аккаунте, что на старом ПК.
 
-**1. Перенос проекта.** Remote нет — папка `C:\.ai-dev\eXpressBot` копируется целиком,
-включая `.opencode` и `tools\express-cli` (форк — отдельный git; ветка feat/watch-express).
-`node_modules` не копировать. Вариант «через git» — завести remote для обоих репо.
+**1. Клон проекта:**
+```
+git clone https://github.com/kusakinsv/watch-eXpress.git C:\.ai-dev\eXpressBot
+```
+Форк express-cli уже внутри (`tools/express-cli`) — отдельного репо не нужно.
+`node_modules` всё равно ставятся заново (`npm install`).
 
 **2. Сборка форка:**
 ```

@@ -11,10 +11,16 @@ Telegram (недоступен) — eXpress, вместо бота (нет пр�
 
 ## Установка
 
-Требования: Node.js ≥ 20, git.
+Требования: Node.js ≥ 22, git; корпоративный корневой сертификат в доверенных
+(все вызовы к eXpress идут с `NODE_OPTIONS=--use-system-ca`).
+
+Клиент [express-cli](https://github.com/IH8E/express-cli) лежит здесь форком в
+`tools/express-cli` (наши патчи: QR-логин, refresh, `chats create`, balanceFences,
+не-TTY без QR-арта). Его история как отдельного репо — в
+`vendor-history-express-cli.bundle`
+(`git clone vendor-history-express-cli.bundle somewhere/` восстановит форк с историей).
 
 ```powershell
-git clone https://github.com/IH8E/express-cli tools/express-cli
 cd tools/express-cli; npm install; npm run build
 ```
 

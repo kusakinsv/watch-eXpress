@@ -1,5 +1,4 @@
 node_modules/
-tools/
 *.env
 .idea/
 scripts/cdp-dump-*.json
