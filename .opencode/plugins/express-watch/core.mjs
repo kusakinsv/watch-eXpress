@@ -56,3 +56,7 @@ export function machineTag(hostname, hash) {
   if (h.length <= 16) return h;
   return hash ?? createHash('sha256').update(h).digest('hex').slice(0, 8);
 }
+
+export function pickRawState(dataRaw, legacyRaw) {
+  return dataRaw ?? legacyRaw ?? null;
+}

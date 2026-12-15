@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, unlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, extractQrPage, SELF_PREFIX } from "./core.mjs";
-import { logLine, runCli, toast, tokenExpiresMs, spawnQr, tryClaimLock, reloadState, DATA_DIR, migrateLegacyFiles } from "./cli.mjs";
+import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, extractQrPage, pickRawState, SELF_PREFIX } from "./core.mjs";
+import { logLine, runCli, toast, tokenExpiresMs, spawnQr, tryClaimLock, reloadState, readJsonSafe, DATA_DIR } from "./cli.mjs";
 
 const CHAT_ID = "5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f"; // канал по умолчанию до переезда (фолбэк)
 const EXEC_TIMEOUT_MS = 900_000;
@@ -30,20 +30,30 @@ interface WatchState {
   watchChatId: string | null;
 }
 
+const LEGACY_STATE = join(PLUGIN_DIR, "state.json");
+let legacyWarned = false;
+
 function readState(): WatchState {
-  try {
-    const raw = JSON.parse(readFileSync(STATE, "utf8"));
-    return {
-      seen: Array.isArray(raw.seen) ? raw.seen : [],
-      paused: raw.paused === true,
-      baseline: raw.baseline === true,
-      lastToastAt: typeof raw.lastToastAt === "number" ? raw.lastToastAt : 0,
-      lastActivityAt: typeof raw.lastActivityAt === "number" ? raw.lastActivityAt : 0,
-      watchChatId: typeof raw.watchChatId === "string" && raw.watchChatId ? raw.watchChatId : null,
-    };
-  } catch {
+  // Каталог данных — единственный, куда пишем. Если там ещё пусто, а рядом с плагином
+  // лежит state.json прошлых версий, читаем его (не переносим: при хот-релодеде старый
+  // инстанс держит файл открытым, и перенос гонит состояние в ноль — см. 15.12.2026).
+  const legacy = DATA_DIR ? readJsonSafe(LEGACY_STATE) : null;
+  const raw = pickRawState(readJsonSafe(STATE), legacy);
+  if (raw && legacy && raw === legacy && DATA_DIR && !legacyWarned) {
+    legacyWarned = true;
+    logLine(LOG, "state read from legacy plugin dir file (перенос делает install.ps1)");
+  }
+  if (!raw) {
     return { seen: [], paused: false, baseline: false, lastToastAt: 0, lastActivityAt: 0, watchChatId: null };
   }
+  return {
+    seen: Array.isArray(raw.seen) ? raw.seen : [],
+    paused: raw.paused === true,
+    baseline: raw.baseline === true,
+    lastToastAt: typeof raw.lastToastAt === "number" ? raw.lastToastAt : 0,
+    lastActivityAt: typeof raw.lastActivityAt === "number" ? raw.lastActivityAt : 0,
+    watchChatId: typeof raw.watchChatId === "string" && raw.watchChatId ? raw.watchChatId : null,
+  };
 }
 
 function saveState(s: WatchState): void {
@@ -74,11 +84,6 @@ function execPrompt(cmd: string, chatId: string): string {
 // idle instance takes it over on its next tick.
 const LOCK = join(DIR, "watch.lock");
 const LOCK_STALE_MS = 150_000;
-
-if (DATA_DIR) {
-  const moved = migrateLegacyFiles(PLUGIN_DIR, DATA_DIR);
-  if (moved.length) logLine(LOG, "migrated from plugin dir: " + moved.join(","));
-}
 
 export default Plugin.define({
   id: "express-watch",
