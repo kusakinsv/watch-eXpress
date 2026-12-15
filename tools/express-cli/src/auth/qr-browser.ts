@@ -1,9 +1,37 @@
 import { execFile } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import QRCode from "qrcode";
+
+let lastPagePath: string | null = null;
+
+export function qrPagePath(registrationId: string, dir: string = tmpdir()): { filePath: string; fileUrl: string } {
+  const filePath = join(dir, `express-qr-${registrationId}.html`);
+  return { filePath, fileUrl: pathToFileURL(filePath).href };
+}
+
+/** Пишет HTML-страницу QR (внутри только registration_id + картинка) и запоминает путь,
+ *  чтобы closeQrPage() убрал файл после входа. mode 0o600 — файл читается владельцем. */
+export function writeQrPage(html: string, registrationId: string, dir: string = tmpdir()): { filePath: string; fileUrl: string } {
+  const { filePath, fileUrl } = qrPagePath(registrationId, dir);
+  writeFileSync(filePath, html, { encoding: "utf8", mode: 0o600 });
+  lastPagePath = filePath;
+  return { filePath, fileUrl };
+}
+
+export function removeQrPage(filePath: string): boolean {
+  try { unlinkSync(filePath); return true; } catch { return false; }
+}
+
+/** Удаляет последнюю созданную QR-страницу. Идемпотентна. */
+export function closeQrPage(): boolean {
+  if (!lastPagePath) return false;
+  const ok = removeQrPage(lastPagePath);
+  lastPagePath = null;
+  return ok;
+}
 
 /**
  * Render the QR into an HTML page, write it to a temp file, and try to open it
@@ -35,12 +63,10 @@ export async function openQrInBrowser(payload: string, registrationId: string): 
   // Write to a temp file so it (a) can be opened by the OS opener more reliably
   // than a data: URL and (b) yields a printable file:// link for manual fallback.
   let fileUrl: string;
-  let html: string;
   try {
-    const filePath = join(tmpdir(), `express-qr-${registrationId}.html`);
-    fileUrl = pathToFileURL(filePath).href;
-    html = qrPageHtml(registrationId, pngDataUrl, fileUrl);
-    writeFileSync(filePath, html, { encoding: "utf8", mode: 0o600 });
+    const p = qrPagePath(registrationId);
+    fileUrl = p.fileUrl;
+    writeQrPage(qrPageHtml(registrationId, pngDataUrl, p.fileUrl), registrationId);
   } catch {
     return null;
   }

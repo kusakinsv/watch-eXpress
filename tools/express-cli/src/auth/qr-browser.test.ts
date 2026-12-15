@@ -14,3 +14,21 @@ test("qrPageHtml не печатает секретный payload", () => {
   assert.ok(!html.includes("registration_token"));
   assert.ok(!html.includes("registration_key"));
 });
+
+test("writeQrPage пишет страницу и возвращает путь/URL, closeQrPage удаляет её", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ew-qr-"));
+  const w = writeQrPage("<html>qr</html>", "rid-9", dir);
+  assert.equal(basename(w.filePath), "express-qr-rid-9.html");
+  assert.ok(existsSync(w.filePath));
+  assert.ok(w.fileUrl.startsWith("file:///") || w.fileUrl.startsWith("file://"));
+  assert.equal(closeQrPage(), true);
+  assert.equal(existsSync(w.filePath), false);
+  assert.equal(closeQrPage(), false);                 // повторно — не бросает
+  assert.equal(removeQrPage(join(dir, "нет.html")), false);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+import { mkdtempSync, existsSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, basename } from "node:path";
+import { writeQrPage, closeQrPage, removeQrPage } from "./qr-browser.js";

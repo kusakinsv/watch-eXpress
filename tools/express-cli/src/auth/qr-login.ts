@@ -1,6 +1,6 @@
 import { generateSigningKeyPair, publicKeyToBase64, saveApigwKeys, loadApigwKeys, decryptRegistrationData, decryptRtsToken, extractRtsKeyIdFromToken, type ApigwKeys } from "./keys.js";
 import { signQrRequest, signApigwRequest } from "./apigw-signer.js";
-import { openQrInBrowser } from "./qr-browser.js";
+import { openQrInBrowser, closeQrPage } from "./qr-browser.js";
 import { setAuthToken, setRtsAuthToken, setRefreshToken, setTokenExpiresAt, calcTokenExpiresAt, setEtsAuthToken } from "../config/store.js";
 import { loadConfig, getBaseUrl, getEtsBaseUrl, getWebOrigin } from "../config/loader.js";
 import type { Config } from "../types/index.js";
@@ -697,18 +697,22 @@ export async function qrLogin(cliOverrides: Partial<Config> = {}): Promise<void>
   console.log("  Waiting for scan (polls up to ~5 min)...\n");
 
   let pollResult: Awaited<ReturnType<typeof pollForQrScan>> | null = null;
-  for (let round = 0; round < 4; round++) {
-    try {
-      pollResult = await pollForQrScan(mat);
-      break;
-    } catch (err) {
-      if (err instanceof QrPendingError) {
-        console.log("  ...still waiting for the phone to confirm");
-        continue;
+  try {
+    for (let round = 0; round < 4; round++) {
+      try {
+        pollResult = await pollForQrScan(mat);
+        break;
+      } catch (err) {
+        if (err instanceof QrPendingError) {
+          console.log("  ...still waiting for the phone to confirm");
+          continue;
+        }
+        throw err;
       }
-      throw err;
     }
+    if (!pollResult) throw new Error("QR was not confirmed within 5 minutes — run `auth qr` again");
+    await completeQrRegistration(mat, pollResult);
+  } finally {
+    closeQrPage();   // страница с QR — временный секрет, после входа её быть не должно
   }
-  if (!pollResult) throw new Error("QR was not confirmed within 5 minutes — run `auth qr` again");
-  await completeQrRegistration(mat, pollResult);
 }
