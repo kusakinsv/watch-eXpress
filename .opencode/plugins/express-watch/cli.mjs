@@ -27,6 +27,7 @@ export function runCli(args, timeoutMs = 30_000, entry = CLI_ENTRY) {
       // spawning it runs the opencode CLI with our args as its own flags. Use PATH 'node' (14.12.2026).
       child = spawn('node', entry === null ? args : [entry, ...args], {
         env: { ...process.env, NODE_OPTIONS: (process.env.NODE_OPTIONS ? process.env.NODE_OPTIONS + ' ' : '') + '--use-system-ca' },
+        windowsHide: true,
       });
     } catch (e) {
       resolve({ ok: false, stdout: '', stderr: String(e), code: -1 });
@@ -73,7 +74,7 @@ export function toast(title, text) {
       `$n=New-Object System.Windows.Forms.NotifyIcon;$n.Icon=[System.Drawing.SystemIcons]::Information;$n.Visible=$true;` +
       `$n.BalloonTipTitle='${esc(title)}';$n.BalloonTipText='${esc(text)}';$n.ShowBalloonTip(5000);` +
       'Start-Sleep 6;$n.Visible=$false;$n.Dispose()';
-    const c = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], { stdio: 'ignore' });
+    const c = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], { stdio: 'ignore', windowsHide: true });
     c.on('error', () => {});
     c.unref();
   } catch {}
@@ -131,6 +132,7 @@ export function spawnQr(onLog, onExit, entry = CLI_ENTRY) {
   try {
     child = spawn('node', [entry, 'auth', 'qr'], {
       env: { ...process.env, NODE_OPTIONS: (process.env.NODE_OPTIONS ? process.env.NODE_OPTIONS + ' ' : '') + '--use-system-ca' },
+      windowsHide: true,
     });
   } catch (e) {
     onExit(-1);
