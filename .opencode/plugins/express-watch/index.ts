@@ -52,7 +52,7 @@ function saveState(s: WatchState): void {
 
 function execPrompt(cmd: string, chatId: string): string {
   return (
-    "Ты — исполнитель одной команды из мессенджера eXpress, канал сторожа OpenCode " +
+    "Ты — исполнитель одной команды из мессенджера eXpress, канал часового OpenCode " +
     `(chat_id ${chatId}). Выполни команду и отправь ОДИН итоговый ответ в этот канал ` +
     "инструментом express send_message, начиная его с «" + SELF_PREFIX + "». Не следи за каналом " +
     "(никаких wait_for_messages/циклов/слежения), ждущих инструментов не вызывай. Команда " +
@@ -227,7 +227,7 @@ export default Plugin.define({
           offline = false;
           failN = 0;
           logLine(LOG, "ONLINE");
-          if (wasOffline) void send("сторож вернулся");
+          if (wasOffline) void send("часовой вернулся");
         }
         if (!state.watchChatId) {
           const tag = machineTag(hostname());
@@ -247,8 +247,8 @@ export default Plugin.define({
           state.watchChatId = newId;
           saveState(state);
           logLine(LOG, "watch channel created: " + name + " " + newId);
-          void runCli(["send", "message", CHAT_ID, SELF_PREFIX + "сторож переехал в канал " + name + " — пиши туда"]);
-          void send("сторож активен");
+          void runCli(["send", "message", CHAT_ID, SELF_PREFIX + "часовой переехал в канал " + name + " — пиши туда"]);
+          void send("часовой активен");
         }
         const fresh = selectNew(msgs, state.seen);
         state.seen = dedupe([...state.seen, ...msgs.map((m) => m.sync_id)]).slice(-MAX_SEEN);
@@ -264,13 +264,13 @@ export default Plugin.define({
           if (control === "stop") {
             state.paused = true;
             saveState(state);
-            void send("сторож на паузе");
+            void send("часовой на паузе");
             continue;
           }
           if (control === "start") {
             state.paused = false;
             saveState(state);
-            void send("сторож активен");
+            void send("часовой активен");
             continue;
           }
           if (state.paused) continue; // команды во время паузы гасятся, control — выше
