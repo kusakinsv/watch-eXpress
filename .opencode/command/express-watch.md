@@ -9,7 +9,7 @@ description: Следить канал eXpress и выполнять сообщ�
 > sync_id, одно и то же сообщение будет исполнено ДВАЖДЫ. Сначала поставь сторожу
 > `/stop` (или не трогай тот же канал).
 
-Следи каналом eXpress и выполняй команды из него. Канал: `$ARGUMENTS`; если аргумент пуст — используй chat_id канала `watchChatId` из `.opencode/plugins/express-watch/state.json`; если и его нет — `5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f` (канал «Ai-Coordinator»).
+Следи каналом eXpress и выполняй команды из него. Канал: `$ARGUMENTS`; если аргумент пуст — используй chat_id канала `watchChatId` из `%LOCALAPPDATA%/express-watch/state.json`; если и его нет — `5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f` (канал «Ai-Coordinator»).
 
 Параметры цикла:
 - `CHAT` — выбранный chat_id; `BASELINE` — множество sync_id всех сообщений канала, полученных одним вызовом `express messages_list` (chat=CHAT, limit=50) ДО начала цикла; `PROCESSED` — множество sync_id уже обработанных команд (веди в контексте).

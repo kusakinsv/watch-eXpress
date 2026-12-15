@@ -11,21 +11,41 @@ Telegram (недоступен) — eXpress, вместо бота (нет пр�
 
 ## Установка
 
-Требования: Node.js ≥ 22, git; корпоративный корневой сертификат в доверенных
-(все вызовы к eXpress идут с `NODE_OPTIONS=--use-system-ca`).
+Требования: Windows (PowerShell 5.1), Node.js ≥ 22 (LTS), git; корпоративный корневой
+сертификат в доверенных (все вызовы к eXpress идут с `NODE_OPTIONS=--use-system-ca`);
+OpenCode установлен и настроен (провайдер модели) — иначе часовому нечем отвечать.
+
+```powershell
+git clone https://github.com/kusakinsv/watch-eXpress.git
+cd watch-eXpress
+.\install.cmd     # либо: powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Скрипт делает всё остальное: собирает клиент, создаёт конфиг CLI, правит путь MCP в
+`opencode.json` под фактическое место клона, переносит состояние часового в
+`%LOCALAPPDATA%\express-watch`, прогоняет тесты, предлагает отсканировать QR и
+регистрирует проект в сервисе OpenCode. Диагностика без изменений — `install.ps1 -Check`;
+подробности — `docs/onboarding-new-pc.md`.
 
 Клиент [express-cli](https://github.com/IH8E/express-cli) лежит здесь форком в
 `tools/express-cli` (наши патчи: QR-логин, refresh, `chats create`, balanceFences,
-не-TTY без QR-арта). Его история как отдельного репо — в
-`vendor-history-express-cli.bundle`
+не-TTY без QR-арта, удаление временной QR-страницы после входа). Его история как
+отдельного репо — в `vendor-history-express-cli.bundle`
 (`git clone vendor-history-express-cli.bundle somewhere/` восстановит форк с историей).
+Вручную, если скрипт недоступен: `cd tools/express-cli; npm install; npm run build`,
+дальше `node <репо>\tools\express-cli\dist\index.js <команда>` (далее «экспресс-CLI»).
+
+## Удаление
 
 ```powershell
-cd tools/express-cli; npm install; npm run build
+.\uninstall.ps1 -WhatIf    # показать, что будет удалено
+.\uninstall.ps1            # удалить
 ```
 
-Дальше `node C:\.ai-dev\eXpressBot\tools\express-cli\dist\index.js <команда>`
-(далее «экспресс-CLI»).
+Удаляются только файлы eXpressBot: каталог данных часового, стор и конфиг экспресс-CLI,
+локальная сессия (`auth logout`), временные QR-страницы в `%TEMP%`; `opencode.json`
+возвращается из `opencode.json.bak`. Node.js, OpenCode, `~/.config/opencode`, реестр и
+сторонние программы не трогаются. Папку клона скрипт не удаляет — печатает команду.
 
 ## Конфигурация
 
@@ -89,7 +109,8 @@ node dist\index.js auth qr
   15 мин.
 - Состояние/журнал: `state.json` (seen/paused/baseline/watchChatId/lastActivityAt —
   старые команды после рестарта не переисполняются), `watch.log`, `watch.lock` — в
-  каталоге плагина, в `.gitignore`.
+  `%LOCALAPPDATA%\express-watch` (вне рабочего дерева: переживают перенос клона и чистку;
+  старые файлы из каталога плагина читаются как fallback и переносятся `install.ps1`).
 - Нет токена: сторож сам запускает `auth qr` — открывается HTML со QR-картинкой и
   кликабельной ссылкой на файл (путь также в тосте Windows и `watch.log`); сканируешь
   приложением на телефоне — сторож продолжает сам. Репетиция без риска токену:

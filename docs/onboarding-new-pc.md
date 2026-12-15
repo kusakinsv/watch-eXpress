@@ -1,51 +1,95 @@
-# Подключение сторожа на новом компьютере
+# Подключение часового на новом компьютере (Windows)
 
-**Пререквизиты**
-1. Node.js ≥ 22 (`node -v`; форк CLI использует нативный WebSocket).
-2. OpenCode (та же версия, что на рабочей машине) и Git.
-3. Корпоративный корневой сертификат в «Доверенные корневые центры сертификации» Windows
-   (CLI/MCP работают с `NODE_OPTIONS=--use-system-ca`).
-4. Телефон с приложением eXpress в ТОМ ЖЕ аккаунте, что на старом ПК.
+Часовой — фоновый плагин OpenCode, который ждёт команды из канала eXpress и отвечает
+результатом. Ниже — путь «с нуля»: скачал, склонировал, запустил один скрипт.
 
-**1. Клон проекта:**
-```
+## 0. Что нужно скачать заранее (две ссылки)
+
+1. **Node.js LTS** — https://nodejs.org/ru (нужен 22 или новее; проверяется `node -v`).
+2. **OpenCode** — https://opencode.ai/ , и в нём должен быть настроен провайдер модели
+   (иначе агент не сможет отвечать на команды).
+
+Дальше нужна корпоративная сеть/VPN и корпоративный корневой сертификат в «Доверенные
+корневые центры сертификации» Windows — без него обращения к eXpress падают с
+SELF_SIGNED_CERT_IN_CHAIN. Телефон с приложением eXpress, залогиненным в **тот же**
+аккаунт, что и на рабочих машинах.
+
+## 1. Склонировать и запустить установщик
+
+```powershell
 git clone https://github.com/kusakinsv/watch-eXpress.git C:\.ai-dev\eXpressBot
-```
-Форк express-cli уже внутри (`tools/express-cli`) — отдельного репо не нужно.
-`node_modules` всё равно ставятся заново (`npm install`).
-
-**2. Сборка форка:**
-```
-cd C:\.ai-dev\eXpressBot\tools\express-cli
-npm install
-npm run build
+cd C:\.ai-dev\eXpressBot
+.\install.cmd
 ```
 
-**3. opencode.json:** абсолютный путь `C:\.ai-dev\eXpressBot\tools\express-cli\dist\index.js`
-в MCP `express` — поправить, если проект лежит в другой папке.
+Можно и без git: скачать архив с GitHub и распаковать, затем из папки запустить
+`install.cmd`.
 
-**4. Конфиг CLI** — `%APPDATA%\express-cli-nodejs\Config\config.json`:
-```json
-{ "config": { "host": "express.ibs.ru", "ets_host": "ru.public.express", "web_origin": "https://express.ibs.ru", "qr_register_ets": true } }
+Установщик проходит 11 шагов и печатает каждый одной строкой:
+
+1. Windows и PowerShell 5.1;
+2. Node.js ≥ 22 (если нет — скажите, где взять, и запустите снова);
+3. OpenCode (если нет — то же самое);
+4. сборка клиента eXpress в `tools\express-cli` (`npm install` + `npm run build`);
+5. конфиг клиента `%APPDATA%\express-cli-nodejs\Config\config.json` (четыре поля:
+   `host=express.ibs.ru`, `ets_host=ru.public.express`, `web_origin=https://express.ibs.ru`,
+   `qr_register_ets=true`); уже существующий файл не трогается;
+6. путь к клиенту в `opencode.json` приводится к фактическому месту клона (копия —
+   `opencode.json.bak`);
+7. состояние часового переносится в `%LOCALAPPDATA%\express-watch`;
+8. тесты плагина (упали — установка останавливается);
+9. вход: откроется страница с QR — отсканируй её приложением eXpress на телефоне
+   («Добавить устройство» → скан → подтвердить), установщик ждёт до 5 минут;
+10. `mcp-smoke`/`watch-smoke`, подъём сервиса OpenCode, регистрация проекта в сервисе
+    (одна короткая архивная сессия) и ожидание, пока часовой объявится;
+11. итог: имя канала, где журнал, как диагностировать.
+
+Флаги: `-Check` — только диагностика, ничего не меняя; `-SkipQr` — пропустить вход и
+подъём сервиса (для повторных прогонов).
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Check
 ```
-Токена нет — получит через QR.
 
-**5. Запуск:** `cd C:\.ai-dev\eXpressBot && opencode service start` (или открыть OpenCode
-в проекте). Нет токена → сторож откроет HTML с QR (ссылка в toast/watch.log, повтор ≤2 мин);
-сканировать приложением телефона. Вручную:
-`$env:NODE_OPTIONS='--use-system-ca'; node tools\express-cli\dist\index.js auth qr`.
-После скана: авто-создание канала `OpenCode Watch <hostname>`, «часовой активен» в нём,
-«часовой переехал в канал …» в Ai-Coordinator.
+## 2. Первый разговор с телефона
 
-**6. Проверка с телефона (в новом канале):** `Привет` (жирный ответ) → `/stop` →
-`/start` → «покажи git log -3» (fenced-блок).
+Установщик напечатает имя канала — обычно `OpenCode Watch <имя машины>` (у каждой машины
+свой канал, аккаунт общий; в «Ai-Coordinator» уходят только уведомления). Напиши в него:
 
-**Подводные камни**
-- НЕ переносить с старого ПК `%APPDATA%\express-cli-nodejs` и
-  `.opencode\plugins\express-watch\{state.json,watch.log,watch.lock}` — свой QR-логин
-  и свой state на каждую машину, иначе дубли команд.
-- Общий аккаунт: у каждой машины свой канал; Ai-Coordinator — только уведомления.
-- Сторож живёт, пока поднят OpenCode-сервис (после перезагрузки — `opencode service start`
-  или Scheduled Task на логин).
-- Интерактивный `/express-watch` вместе со сторожем не запускать (двойное исполнение).
-- Токен 8 ч, авторефреш; при потере цепочки сторож сам покажет новый QR.
+- `Привет` → ответ с жирным `⚡ OpenCode:`;
+- `/stop` → «часовой на паузе»; `/start` → «часовой активен»;
+- `покажи git log -3` → ответ с кодом в fenced-блоке.
+
+Если установлено сообщение «часовой на паузе» — начни с `/start`.
+
+## 3. Куда смотреть, если что-то не так
+
+- журнал часового: `%LOCALAPPDATA%\express-watch\watch.log`;
+- диагностика: `install.ps1 -Check` и `node scripts\watch-smoke.mjs` (сухой опрос канала);
+- токен (8 ч, продлевается сам): `node tools\express-cli\dist\index.js auth status`;
+- потерян вход (сменили пароль): `node tools\express-cli\dist\index.js auth qr`;
+- часовой живёт, пока поднят сервис OpenCode: `opencode service status`, после
+  перезагрузки ПК — `opencode service start` (или просто открой OpenCode в папке проекта).
+
+## 4. Удаление
+
+```powershell
+.\uninstall.ps1 -WhatIf    # показать
+.\uninstall.ps1            # удалить
+```
+
+Удаляются только файлы eXpressBot: каталог данных часового, стор и конфиг клиента
+eXpress, локальная сессия (`auth logout`), временные QR-страницы в `%TEMP%`;
+`opencode.json` возвращается из `opencode.json.bak`. Node, OpenCode и `~/.config/opencode`
+не трогаются. Папку клона удали сам — команду напечатает скрипт.
+
+## Подводные камни
+
+- **Не переноси** с другой машины `%APPDATA%\express-cli-nodejs` и
+  `%LOCALAPPDATA%\express-watch` — на каждой машине свой QR-вход и своё состояние,
+  иначе машины начнут дублировать команды (канал на машину — как раз от этого).
+- Общий аккаунт eXpress: у каждой машины свой канал, пишешь туда, с кем хочешь говорить.
+- Интерактивный `/express-watch` в сессии вместе с часовым не запускают — двойное
+  исполнение команд.
+- Токен живёт 8 часов и продлевается сам; при обрыве refresh-цепочки часовой сам попросит
+  новый QR.

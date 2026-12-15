@@ -317,23 +317,23 @@ Expected: список из пяти позиций с пометками, `Get-
 - Consumes/Produces: `closeQrPage(): void` (или эквивалент уже существующего API модуля) —
   удаляет записанный HTML; идемпотентна при отсутствии файла.
 
-- [ ] **Step 1: Падающий тест**
+- [x] **Step 1: Падающий тест**
 
 В `qr-browser.test.ts`: после записи страницы (во временный каталог) вызов закрытия
 удаляет файл; повторный вызов не бросает.
 Run: `npx tsx --test src/auth/qr-browser.test.ts` (с `EXPRESS_CLI_CONFIG_DIR` во временный
 каталог) → Expected: FAIL.
 
-- [ ] **Step 2: Реализовать удаление** в точке завершения `auth qr` (успех, отказ, таймаут) —
+- [x] **Step 2: Реализовать удаление** в точке завершения `auth qr` (успех, отказ, таймаут) —
   в `qr-login.ts` после остановки поллинга, чтобы страница с секретом не оставалась в TEMP
   (сейчас там 10 висящих файлов — проверено 15.12.2026).
 
-- [ ] **Step 3: Прогон сюиты фoorка и сборка**
+- [x] **Step 3: Прогон сюиты фoorка и сборка**
 
 Run: `npx tsx --test <все *.test.ts>`; `npm run build`
 Expected: 119/119 pass (было 118), build success.
 
-- [ ] **Step 4: Коммит** (файлы фoorка — в тот же репо, `git add tools/express-cli`)
+- [x] **Step 4: Коммит** (файлы фoorка — в тот же репо, `git add tools/express-cli`)
 
 `git commit -m "WATCH-INSTALL | форк: временная QR-страница удаляется после входа"`
 
@@ -344,22 +344,22 @@ Expected: 119/119 pass (было 118), build success.
 **Files:**
 - Modify: `docs/onboarding-new-pc.md`, `README.md`, `docs/tasks/WATCH-INSTALL/status.md`
 
-- [ ] **Step 1: Переписать онбординг**
+- [x] **Step 1: Переписать онбординг**
 
 Скачать Node LTS → установить OpenCode (и настроить провайдера — иначе часовому нечем
 отвечать) → `git clone https://github.com/kusakinsv/watch-eXpress.git` →
 двойной клик `install.cmd` → отсканировать QR → писать в канал. Убрать ручные шаги
 сборки/config.json; добавить раздел «Удаление: `uninstall.cmd`».
 
-- [ ] **Step 2: README** — раздел «Установка» = тот же путь ссылкой на онбординг;
+- [x] **Step 2: README** — раздел «Установка» = тот же путь ссылкой на онбординг;
   раздел «Удаление»; про каталог данных `%LOCALAPPDATA%\express-watch`.
 
-- [ ] **Step 3: Финальные проверки**
+- [x] **Step 3: Финальные проверки**
 
 Run: `node --test "tests/express-watch/*.test.mjs"`; `node scripts\watch-smoke.mjs`;
 `node scripts\verify-no-secrets.mjs`; `powershell -File .\install.ps1 -Check`
 Expected: 16/16 pass; smoke OK; «history clean»; install `-Check` без ошибок.
 
-- [ ] **Step 4: Коммит**
+- [x] **Step 4: Коммит**
 
 `git commit -am "WATCH-INSTALL | документация: установка одним скриптом, удаление, каталог данных"`
