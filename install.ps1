@@ -9,11 +9,14 @@ $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
 $Root = $PSScriptRoot
-$Total = 8
+$Total = 11
 $script:N = 0
+
+$env:NODE_OPTIONS = if ($env:NODE_OPTIONS) { $env:NODE_OPTIONS + ' --use-system-ca' } else { '--use-system-ca' }
 
 $PluginDir = Join-Path $Root '.opencode\plugins\express-watch'
 $DataDir = Join-Path $env:LOCALAPPDATA 'express-watch'
+$WatchLog = Join-Path $DataDir 'watch.log'
 $CliDist = Join-Path $Root 'tools\express-cli\dist\index.js'
 
 function Step([string]$m) { $script:N++; Write-Host ("[{0}/{1}] {2}" -f $script:N, $Total, $m) }
@@ -151,7 +154,103 @@ if ($tc -ne 0) {
 }
 else { Ok "тесты прошли (журнал: $tlog)" }
 
-if ($SkipQr) { Note "вход по QR и подъём сервиса пропущены (-SkipQr)" }
-else { Warn "вход по QR и подъём сервиса подключаются следующей задачей — сейчас установка проверочная" }
-Write-Host "Готово: проверок пройдено $script:N из $Total."
+Step "Входим в eXpress по QR"
+$auth = Invoke-ToolText 'node' @($CliDist, 'auth', 'status')
+$haveToken = ($auth.code -eq 0 -and $auth.text -match 'Authenticated')
+if ($Check) {
+  if ($haveToken) { Ok "сессия eXpress активна" } else { Warn "нет активной сессии — обычный запуск install.cmd предложит отсканировать QR" }
+}
+elseif ($SkipQr) { Note "пропущено (-SkipQr)" }
+elseif ($haveToken) { Ok "сессия eXpress активна" }
+elseif (-not (Test-Path $CliDist)) { Fail "нет собранного клиента ($CliDist) — нечем выполнять вход" }
+else {
+  $qrLog = Join-Path $env:TEMP 'ew-install-qr.log'
+  $qrErr = Join-Path $env:TEMP 'ew-install-qr-err.log'
+  $qr = Start-Process node -ArgumentList "`"$CliDist`" auth qr" -NoNewWindow -PassThru `
+        -RedirectStandardOutput $qrLog -RedirectStandardError $qrErr
+  Note "ждём ссылку со страницей QR…"
+  $page = $null
+  for ($i = 0; $i -lt 30 -and -not $page; $i++) {
+    Start-Sleep -Seconds 2
+    if (Test-Path $qrLog) {
+      $m = [regex]::Match((Get-Content $qrLog -Raw -ErrorAction SilentlyContinue), 'file:///\S+\.html')
+      if ($m.Success) { $page = $m.Value }
+    }
+    if ($qr.HasExited -and -not $page) { break }
+  }
+  if (-not $page) { Fail "страница с QR не появилась (возможно, антивирус/прокси). Журнал: $qrLog" }
+  Note "открываем $page — отсканируйте QR приложением eXpress на телефоне"
+  try { Start-Process $page } catch { Warn "не удалось открыть браузер сами: $page" }
+  $ok = $false
+  for ($i = 0; $i -lt 60; $i++) {
+    Start-Sleep -Seconds 5
+    $chk = Invoke-ToolText 'node' @($CliDist, 'auth', 'status')
+    if ($chk.code -eq 0 -and $chk.text -match 'Authenticated') { $ok = $true; break }
+  }
+  try { if (-not $qr.HasExited) { $qr.Kill() } } catch {}
+  if (-not $ok) { Fail "скан не получен за 5 минут — запусти install.cmd ещё раз (токен не потерян)" }
+  Ok "сессия eXpress получена"
+}
+
+Step "Проверяем мост и поднимаем сервис OpenCode"
+if ($SkipQr) {
+  Note "пропущено (-SkipQr)"
+}
+else {
+  $mcp = Invoke-Tool 'node' @((Join-Path $Root 'scripts\mcp-smoke.mjs')) $null
+  $wsm = Invoke-Tool 'node' @((Join-Path $Root 'scripts\watch-smoke.mjs')) $null
+  if ($mcp -ne 0 -and $Check) { Warn "mcp-smoke не прошёл" }
+  elseif ($mcp -ne 0) { Fail "mcp-smoke не прошёл — нет токена или профиля. Запусти install.cmd без -SkipQr" }
+  elseif ($wsm -ne 0 -and $Check) { Warn "watch-smoke не прошёл" }
+  elseif ($wsm -ne 0) { Fail "watch-smoke не прошёл — канал часового недоступен (токен/права?)" }
+  else { Ok "mcp-smoke и watch-smoke прошли" }
+
+  $svc = Invoke-ToolText 'opencode' @('service', 'status')
+  if ($svc.code -ne 0 -or $svc.text -notmatch 'http://') {
+    if ($Check) { Warn "сервис OpenCode не поднят" }
+    else {
+      $c = Invoke-Tool 'opencode' @('service', 'start') $null
+      if ($c -ne 0) { Fail "не удалось поднять сервис OpenCode: $($svc.text)" }
+      Ok "сервис OpenCode поднят"
+    }
+  }
+  else { Ok "сервис OpenCode уже работает" }
+
+  if (-not $Check) {
+    $watchLog = Join-Path $DataDir 'watch.log'
+    $lockFile = Join-Path $DataDir 'watch.lock'
+    $before = 0
+    if (Test-Path $watchLog) { $before = (Get-Item $watchLog).Length }
+    Note "регистрируем проект в сервисе (одна короткая архивная сессия)…"
+    Push-Location $Root
+    try { $null = Invoke-ToolText 'opencode' @('run', '--archived', '--auto', 'ok') } finally { Pop-Location }
+    $seen = $false
+    for ($i = 0; $i -lt 36 -and -not $seen; $i++) {
+      Start-Sleep -Seconds 5
+      if ((Test-Path $lockFile) -and ((Get-Date) - (Get-Item $lockFile).LastWriteTime).TotalSeconds -lt 150) { $seen = $true }
+      if ((Test-Path $watchLog) -and (Get-Item $watchLog).Length -gt $before) {
+        $tail = (Get-Content $watchLog -Tail 20 -ErrorAction SilentlyContinue) -join "`n"
+        if ($tail -match 'lock acquired|часовой активен') { $seen = $true }
+      }
+    }
+    if ($seen) { Ok "часовой работает" }
+    else { Warn "часовой не объявился за 3 минуты. Открой OpenCode в папке $Root один раз, дальше он сам." }
+  }
+}
+
+Step "Готово"
+$stateFile = Join-Path $DataDir 'state.json'
+$machine = [System.Net.Dns]::GetHostName()
+if (Test-Path $stateFile) {
+  try {
+    $st = Get-Content $stateFile -Raw | ConvertFrom-Json
+    if ($st.watchChatId) { Note "канал: OpenCode Watch $machine (id $($st.watchChatId))" }
+    if ($st.paused -eq $true) { Warn "часовой на паузе — напиши в канал /start" }
+  } catch {}
+}
+Note "журнал часового: $watchLog"
+Note "диагностика: powershell -File install.ps1 -Check   и   node scripts\watch-smoke.mjs"
+Note "управление с телефона: /stop — пауза, /start — возобновить"
+if (-not (Test-Path $CliDist)) { Note "если токен пропадёт (смена пароля): node tools\express-cli\dist\index.js auth qr" }
+Write-Host "Установка завершена: шагов пройдено $script:N из $Total."
 exit 0

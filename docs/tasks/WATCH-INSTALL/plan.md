@@ -207,7 +207,7 @@ Expected: те же `OK`/предупреждения, ни одной ошиб�
   `Get-Content "$env:LOCALAPPDATA\express-watch\watch.log"`.
 - Produces: полностью рабочий `install.ps1` (шаги 1–11, 11 шагов в выводе).
 
-- [ ] **Step 1: Шаг 9 — вход по QR**
+- [x] **Step 1: Шаг 9 — вход по QR**
 
 `node tools\express-cli\dist\index.js auth status` → если токен недейвителен и нет
 `-SkipQr`: запустить `auth qr` фоном (`Start-Process -NoNewWindow -PassThru`), из его
@@ -216,13 +216,13 @@ Expected: те же `OK`/предупреждения, ни одной ошиб�
 `ОШИБКА: скан не получен за 5 минут — запусти install.ps1 без -SkipQr ещё раз`.
 С `--use-system-ca` в окружении процесса.
 
-- [ ] **Step 2: Шаг 10 — проверки и поднимание сервиса**
+- [x] **Step 2: Шаг 10 — проверки и поднимание сервиса**
 
 `node scripts\mcp-smoke.mjs` и `node scripts\watch-smoke.mjs` (провал mcp-smoke =
 `ОШИБКА: нет токена/профиля`, провал watch-smoke = `ОШИБКА: канал недоступен`);
 `opencode service start` (если `opencode service status` не «running»).
 
-- [ ] **Step 3: Шаг 10 — активация локации проекта**
+- [x] **Step 3: Шаг 10 — активация локации проекта**
 
 Из каталога клона: `opencode run --archived --auto "ok"` (таймаут 180 с; это единственный
 платный шаг установки — одна короткая сессия, чтобы сервис «увидел» проект и поднял его
@@ -231,21 +231,21 @@ Expected: те же `OK`/предупреждения, ни одной ошиб�
 `ВНИМАНИЕ: часов не объявился. Открой OpenCode в папке проекта один раз, дальше он сам.`
 При `-SkipQr` шаг пропускается.
 
-- [ ] **Step 4: Шаг 11 — финальное сообщение**
+- [x] **Step 4: Шаг 11 — финальное сообщение**
 
 Напечатать: имя машины и имя канала `OpenCode Watch <machineTag>`, где `watch.log`,
 как продиагностировать (`install.ps1 -Check`, `node scripts\watch-smoke.mjs`), как
 поставить на паузу/возобновить (`/stop`, `/start`), и что делать при смене пароля
 (`tools\express-cli\dist\index.js auth qr`).
 
-- [ ] **Step 5: Проверка живьём (идемпотентность)**
+- [x] **Step 5: Проверка живьём (идемпотентность)**
 
 Run: `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1`
 Expected: все 11 шагов `OK`; `state.json` содержит прежний `watchChatId`; в канале — не
 более одного нового сообщения «часовой активен»; `git status --short` без изменений
 `opencode.json` (путь уже верный). Повторный запуск даёт тот же результат.
 
-- [ ] **Step 6: Коммит**
+- [x] **Step 6: Коммит**
 
 `git add install.ps1 && git commit -m "WATCH-INSTALL | install.ps1: QR-вход, smoke-проверки, активация проекта, финальная подсказка"`
 
