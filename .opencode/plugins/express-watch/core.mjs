@@ -11,6 +11,39 @@ export function isSelf(body) {
   return norm.startsWith('⚡ opencode:');
 }
 
+export function messageBody(m) {
+  if (typeof m?.body === 'string') return m.body;
+  if (typeof m?.message === 'string') return m.message;
+  return '';
+}
+
+export function isSelfMessage(m) {
+  return isSelf(messageBody(m));
+}
+
+/** Хронологический список (старые → новые): всё до последнего сообщения часового включительно —
+ *  baseline, непустые чужие сообщения после него — pending (без ответа). */
+export function unansweredAfterLastSelf(messages) {
+  const list = Array.isArray(messages) ? messages : [];
+  let lastSelf = -1;
+  for (let i = 0; i < list.length; i++) if (isSelfMessage(list[i])) lastSelf = i;
+  const baseline = [];
+  const pending = [];
+  for (let i = 0; i < list.length; i++) {
+    const m = list[i];
+    if (!m) continue;
+    if (i <= lastSelf) {
+      if (typeof m.sync_id === 'string' && m.sync_id) baseline.push(m.sync_id);
+      continue;
+    }
+    if (isSelfMessage(m)) continue;
+    if (typeof m.sync_id !== 'string' || !m.sync_id) continue;
+    if (messageBody(m).trim() === '') continue;
+    pending.push(m);
+  }
+  return { baseline, pending };
+}
+
 export function selectNew(messages, seen) {
   const seenSet = new Set(seen);
   return messages.filter(

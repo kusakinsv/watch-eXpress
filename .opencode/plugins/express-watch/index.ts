@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, unlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, pickRawState, pickWatchChatId, SELF_PREFIX } from "./core.mjs";
+import { needsRefresh, parseControl, selectNew, unansweredAfterLastSelf, isSelfMessage, dedupe, nextDelay, machineTag, pickRawState, pickWatchChatId, SELF_PREFIX } from "./core.mjs";
 import { logLine, runCli, toast, tokenExpiresMs, tryClaimLock, reloadState, readJsonSafe, DATA_DIR } from "./cli.mjs";
 
 const CHAT_ID = "5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f"; // канал по умолчанию до переезда (фолбэк)
@@ -216,7 +216,7 @@ export default Plugin.define({
         if (poll.ok) {
           try {
             const parsed = JSON.parse(poll.stdout);
-            if (Array.isArray(parsed)) msgs = parsed;
+            if (Array.isArray(parsed)) msgs = parsed.slice().reverse();
           } catch {}
         }
         if (!msgs) {
@@ -290,14 +290,15 @@ export default Plugin.define({
           void runCli(["send", "message", CHAT_ID, SELF_PREFIX + "часовой переехал в канал " + name + " — пиши туда"]);
           void send("часовой активен");
         }
-        const fresh = selectNew(msgs, state.seen);
-        state.seen = dedupe([...state.seen, ...msgs.map((m) => m.sync_id)]).slice(-MAX_SEEN);
         if (!state.baseline) {
+          const plan = unansweredAfterLastSelf(msgs);
+          state.seen = dedupe([...state.seen, ...plan.baseline]).slice(-MAX_SEEN);
           state.baseline = true;
           saveState(state);
-          logLine(LOG, `baseline recorded: ${msgs.length} msgs`);
-          return;
+          logLine(LOG, `baseline recorded: ${plan.baseline.length} msgs, pending after last self: ${plan.pending.length}`);
         }
+        const fresh = selectNew(msgs, state.seen);
+        state.seen = dedupe([...state.seen, ...msgs.map((m) => m.sync_id)]).slice(-MAX_SEEN);
         saveState(state);
         for (const m of fresh) {
           const control = parseControl(m.body);
@@ -313,7 +314,7 @@ export default Plugin.define({
             void send("часовой активен");
             continue;
           }
-          if (state.paused) continue; // команды во время паузы гасятся, control — выше
+          if (state.paused) { void send("часовой на паузе"); continue; } // команды во время паузы не исполняются, control — выше
           if (backlog.length >= MAX_BACKLOG) {
             void send("занят, подожди");
             continue;
@@ -323,6 +324,7 @@ export default Plugin.define({
           backlog.push(m.body.trim());
           void pumpQueue();
         }
+        if (!fresh.length && msgs.length > 0 && !isSelfMessage(msgs[msgs.length - 1])) void send("часовой на месте");
       } catch (e) {
         logLine(LOG, "tick error: " + e);
       } finally {

@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync, utimesSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { readFileSync as rf } from 'node:fs';
-import { parseAuthStatus, startupPlan, setPaused, sessionToken, lockHolder, claimWatcherLock, touchWatcherLock, releaseWatcherLock } from '../../scripts/watch-session.mjs';
+import { parseAuthStatus, startupPlan, setPaused, sessionToken, lockHolder, claimWatcherLock, touchWatcherLock, releaseWatcherLock, pendingPlan } from '../../scripts/watch-session.mjs';
 
 const msgState = (over = {}) => ({ seen: ['a'], paused: false, baseline: true, lastToastAt: 1, lastActivityAt: 2, watchChatId: 'chat-1', ...over });
 
@@ -43,7 +43,7 @@ test('setPaused: ставит и снимает паузу, поля береж�
 });
 
 test('/watch-express: QR только при отсутствии сессии, канал через идемпотентный ensure, фон замолкает', () => {
-  const cmd = rf(new URL('../../.opencode/command/watch-express.md', import.meta.url), 'utf8');
+  const cmd = rf(new URL('../../.opencode/skills/watch-express/SKILL.md', import.meta.url), 'utf8');
   assert.match(cmd, /watch-session\.mjs start/, 'детерминированная проверка сессии и канала');
   assert.match(cmd, /auth_qr_start/, 'QR — MCP-инструментом, и только когда сессии нет');
   assert.match(cmd, /auth_qr_poll/);
@@ -54,14 +54,54 @@ test('/watch-express: QR только при отсутствии сессии, 
 });
 
 test('/watch-express: канал проверяется на живость ВСЕГДА (id из state.json мог быть покинут)', () => {
-  const cmd = rf(new URL('../../.opencode/command/watch-express.md', import.meta.url), 'utf8');
+  const cmd = rf(new URL('../../.opencode/skills/watch-express/SKILL.md', import.meta.url), 'utf8');
   assert.match(cmd, /всегда/i, 'ensure вызывается и при needChannel=false');
   assert.match(cmd, /chats info/, 'живость — по chat_info, а не по наличию id');
   assert.match(cmd, /dropped/, 'покинутый канал не должен молча оставаться в state.json');
 });
 
+test('/watch-express: догоняет сообщения после последнего ответа часового и закрывает хвост', () => {
+  const cmd = rf(new URL('../../.opencode/skills/watch-express/SKILL.md', import.meta.url), 'utf8');
+  assert.match(cmd, /watch-session\.mjs pending/, 'pending-разбор истории канала');
+  assert.match(cmd, /после последнего ответа[\s\S]*часового/i, 'опора на последний ответ часового');
+  assert.match(cmd, /lastMessageIsSelf/, 'признак, что хвост за часовым');
+  assert.match(cmd, /последним сообщением в канале[\s\S]*сообщение\s+часового/i, 'хвост всегда за часовым');
+});
+
+test('pendingPlan: CLI отдаёт новые первыми — переворачивает, pending после последнего self хронологически', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ew-pending-'));
+  const p = join(dir, 'state.json');
+  writeFileSync(p, JSON.stringify({ ...msgState(), watchChatId: 'chat-1' }));
+  const cliOrder = [
+    { sync_id: 'q2', body: 'второй вопрос', inserted_at: '2026-12-15T10:02:00Z' },
+    { sync_id: 'q1', body: 'первый вопрос', inserted_at: '2026-12-15T10:01:00Z' },
+    { sync_id: 'self', body: '⚡ **OpenCode:** ответ', inserted_at: '2026-12-15T10:00:00Z' },
+    { sync_id: 'old', body: 'старьё', inserted_at: '2026-12-15T09:00:00Z' },
+  ];
+  const calls = [];
+  const run = async (args) => { calls.push(args); return { ok: true, code: 0, stdout: JSON.stringify(cliOrder), stderr: '' }; };
+  const r = await pendingPlan({ statePath: p, run });
+  assert.deepEqual(r.pending.map((m) => m.sync_id), ['q1', 'q2']);
+  assert.equal(r.lastMessageIsSelf, false);
+  assert.deepEqual(calls[0], ['messages', 'list', 'chat-1', '-n', '50', '-o', 'json']);
+});
+
+test('pendingPlan: хвост за часовым — pending пуст, lastMessageIsSelf=true; нет канала/ошибка CLI', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ew-pending2-'));
+  const p = join(dir, 'state.json');
+  writeFileSync(p, JSON.stringify({ ...msgState(), watchChatId: 'chat-1' }));
+  const run = async () => ({ ok: true, code: 0, stdout: JSON.stringify([{ sync_id: 'self', body: '⚡ **OpenCode:** ок' }, { sync_id: 'q', body: 'вопрос' }]), stderr: '' });
+  const r = await pendingPlan({ statePath: p, run });
+  assert.deepEqual(r.pending, []);
+  assert.equal(r.lastMessageIsSelf, true);
+  const noChat = await pendingPlan({ statePath: join(dir, 'nope.json') });
+  assert.ok(noChat.error);
+  const bad = await pendingPlan({ statePath: p, run: async () => ({ ok: false, code: 1, stdout: '', stderr: 'HTTP 401' }) });
+  assert.match(bad.error, /401/);
+});
+
 test('/watch-express: /stop — пауза, /start — возобновление, один часовой на машину', () => {
-  const cmd = rf(new URL('../../.opencode/command/watch-express.md', import.meta.url), 'utf8');
+  const cmd = rf(new URL('../../.opencode/skills/watch-express/SKILL.md', import.meta.url), 'utf8');
   assert.match(cmd, /часовой на паузе/, '/stop отвечает «на паузе», а не «остановлено»');
   assert.match(cmd, /часовой активен/, '/start возобновляет');
   assert.doesNotMatch(cmd, /слежение остановлено/, 'старое «слежение остановлено» на /stop больше не используется');

@@ -1,10 +1,12 @@
 // Детерминированная часть командного режима «/watch-express»: проверка сессии eXpress,
-// замок часового (один на машину, общий с фоновым плагином), пауза фона.
-// QR и исполнение команд делает сама сессия агента (см. .opencode/command/watch-express.md).
+// замок часового (один на машину, общий с фоновым плагином), пауза фона, разбор
+// недоотвеченных сообщений после последнего ответа часового.
+// QR и исполнение команд делает сама сессия агента (см. .opencode/skills/watch-express/SKILL.md).
 import { mkdirSync, writeFileSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readJsonSafe, runCli, resolveDataDir, tryClaimLock } from '../.opencode/plugins/express-watch/cli.mjs';
+import { isSelfMessage, messageBody, unansweredAfterLastSelf } from '../.opencode/plugins/express-watch/core.mjs';
 
 export const SESSION_LOCK_PREFIX = 'session:';
 // Сессия-часовой опрашивает канал через LLM-круг: на длинную команду уходят минуты, а плагин
@@ -113,6 +115,35 @@ export function setPaused(statePath, val) {
   return st;
 }
 
+/** Сообщения канала после последнего ответа часового (pending) + признак, что хвост за часовым.
+ *  CLI `messages list` отдаёт новые сообщения первыми — переворачиваем в хронологический порядок. */
+export async function pendingPlan({ statePath, run = runCli, limit = 50 }) {
+  const raw = readJsonSafe(statePath);
+  const chatId = typeof raw?.watchChatId === 'string' && raw.watchChatId ? raw.watchChatId : null;
+  if (!chatId) return { error: 'в state.json нет watchChatId' };
+  const r = await run(['messages', 'list', chatId, '-n', String(limit), '-o', 'json'], 60_000);
+  if (!r.ok) return { error: 'messages list code=' + r.code + ': ' + String(r.stderr || r.stdout).slice(0, 200) };
+  let list = null;
+  try {
+    const parsed = JSON.parse(String(r.stdout).replace(/^\uFEFF/, ''));
+    if (Array.isArray(parsed)) list = parsed;
+  } catch {}
+  if (!list) return { error: 'messages list: ответ не JSON-массив' };
+  const chrono = list.slice().reverse();
+  const plan = unansweredAfterLastSelf(chrono);
+  const last = chrono[chrono.length - 1];
+  return {
+    chatId,
+    total: chrono.length,
+    lastMessageIsSelf: !!last && isSelfMessage(last),
+    pending: plan.pending.map((m) => ({
+      sync_id: m.sync_id,
+      body: messageBody(m),
+      inserted_at: m.inserted_at ?? m.time ?? null,
+    })),
+  };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const mode = process.argv[2];
   const statePath = process.argv[3] || join(resolveDataDir(process.env), 'state.json');
@@ -136,8 +167,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log(JSON.stringify(setPaused(statePath, true)));
   } else if (mode === 'resume') {
     console.log(JSON.stringify(setPaused(statePath, false)));
+  } else if (mode === 'pending') {
+    const r = await pendingPlan({ statePath });
+    console.log(JSON.stringify(r));
+    if (r.error) process.exit(1);
   } else {
-    console.error('использование: watch-session.mjs <start|heartbeat|stop|pause|resume> [путь к state.json]');
+    console.error('использование: watch-session.mjs <start|heartbeat|stop|pause|resume|pending> [путь к state.json]');
     process.exit(2);
   }
 }

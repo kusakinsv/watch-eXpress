@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { isSelf, selectNew, parseControl, needsRefresh, dedupe, nextDelay, machineTag, extractQrPage, SELF_PREFIX } from '../../.opencode/plugins/express-watch/core.mjs';
+import { isSelf, selectNew, unansweredAfterLastSelf, messageBody, isSelfMessage, parseControl, needsRefresh, dedupe, nextDelay, machineTag, extractQrPage, SELF_PREFIX } from '../../.opencode/plugins/express-watch/core.mjs';
 const msg = (id, body, extra = {}) => ({ sync_id: id, body, sender: '860bf8b7-d8a6-53a7-ae85-fec227e8f3a8', inserted_at: '2026-12-14T18:08:10Z', decrypted: true, type: 'text', ...extra });
 test('isSelf толерантно: старый и жирный префиксы, любой регистр; чужое — false', () => {
   assert.equal(isSelf('⚡ opencode: раз'), true);
@@ -16,6 +16,34 @@ test('selectNew режет seen, служебное, пустые, свои; н�
   assert.deepEqual(selectNew(msgs, ['a']).map(m => m.sync_id), []);       // 'a' уже виден
   assert.deepEqual(selectNew(msgs, ['x']).map(m => m.sync_id), ['a']);
 });
+test('unansweredAfterLastSelf: pending — только сообщения после последнего ответа часового, по порядку', () => {
+  const msgs = [
+    msg('old1', 'старая'),
+    msg('self1', SELF_PREFIX + 'ответ'),
+    msg('q1', 'вопрос 1'),
+    msg('q2', 'вопрос 2'),
+  ];
+  const plan = unansweredAfterLastSelf(msgs);
+  assert.deepEqual(plan.baseline, ['old1', 'self1']);
+  assert.deepEqual(plan.pending.map((m) => m.sync_id), ['q1', 'q2']);
+});
+
+test('unansweredAfterLastSelf: хвост за часовым — pending пуст; пустые и свои после него пропускаются', () => {
+  const msgs = [msg('q', 'вопрос'), msg('self', SELF_PREFIX + 'ответ'), msg('empty', '   '), msg('self2', '⚡ **opencode:** ещё')];
+  const plan = unansweredAfterLastSelf(msgs);
+  assert.deepEqual(plan.pending, []);
+  assert.deepEqual(plan.baseline, ['q', 'self', 'empty', 'self2']);
+});
+
+test('unansweredAfterLastSelf: ответа часового ещё не было — все непустые чужие pending; понимает MCP-поле message', () => {
+  const mcp = (id, message, extra = {}) => ({ sync_id: id, message, ...extra });
+  const plan = unansweredAfterLastSelf([mcp('a', 'команда 1'), mcp('b', ''), mcp('c', 'команда 2')]);
+  assert.deepEqual(plan.baseline, []);
+  assert.deepEqual(plan.pending.map((m) => m.sync_id), ['a', 'c']);
+  assert.equal(messageBody(mcp('a', 'x')), 'x');
+  assert.equal(isSelfMessage(mcp('s', '⚡ OpenCode: раз')), true);
+});
+
 test('parseControl: только /stop и /start (trim, регистр); старое и частичное — null', () => {
   assert.equal(parseControl('/stop'), 'stop'); assert.equal(parseControl('/start'), 'start');
   assert.equal(parseControl(' /START '), 'start');
