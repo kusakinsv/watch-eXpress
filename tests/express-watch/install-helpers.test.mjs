@@ -92,10 +92,10 @@ test('set-mcp-path CLI: повторная смена пути не перети
   assert.equal(readFileSync(file + '.bak', 'utf8'), original, '.bak всё ещё оригинал, а не промежуточный');
 });
 
-test('install.ps1: проверка сессии не путает «Not authenticated» с авторизованным (регистр/начало строки)', () => {
+test('install.ps1: больше не логинит и не создаёт канал — это делает /watch-express', () => {
   const src = readFileSync(fileURLToPath(new URL('../../install.ps1', import.meta.url)), 'utf8').replace(/^\uFEFF/, '');
-  assert.doesNotMatch(src, /-match\s+'Authenticated'/, 'осталась регистронезависимая проверка — ловит «Not authenticated»');
-  assert.equal((src.match(/-cmatch '\(\?m\)\^Authenticated'/g) || []).length, 2, 'обе проверки — чувствительные и с начала строки');
-  const yes = 'Authenticated. Token expires in 8 h.'; const no = 'Not authenticated. Use `express auth import <token>` to login.';
-  assert.equal(/^Authenticated/m.test(yes), true); assert.equal(/^Authenticated/m.test(no), false);
+  assert.doesNotMatch(src, /Authenticated|auth qr/, 'вход — не забота установщика');
+  assert.doesNotMatch(src, /ensure-watch-channel|Start-Job/, 'канал и архивная сессия — не забота установщика');
+  assert.match(src, /watch-express/, 'итог установки отправляет в /watch-express');
+  assert.match(src, /index\.ts\.disabled/, 'починка отключённого плагина осталась');
 });

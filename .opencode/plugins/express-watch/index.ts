@@ -3,8 +3,8 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, unlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, extractQrPage, pickRawState, pickWatchChatId, SELF_PREFIX } from "./core.mjs";
-import { logLine, runCli, toast, tokenExpiresMs, spawnQr, tryClaimLock, reloadState, readJsonSafe, DATA_DIR } from "./cli.mjs";
+import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, pickRawState, pickWatchChatId, SELF_PREFIX } from "./core.mjs";
+import { logLine, runCli, toast, tokenExpiresMs, tryClaimLock, reloadState, readJsonSafe, DATA_DIR } from "./cli.mjs";
 
 const CHAT_ID = "5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f"; // канал по умолчанию до переезда (фолбэк)
 const EXEC_TIMEOUT_MS = 900_000;
@@ -12,7 +12,6 @@ const REFRESH_MARGIN_MS = 3_600_000;
 const TOAST_COOLDOWN_MS = 3_600_000;
 const MAX_SEEN = 500;
 const MAX_BACKLOG = 5;
-const QR_BACKOFF_MS = 120_000;
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const PLUGIN_DIR = fileURLToPath(new URL(".", import.meta.url));
@@ -88,6 +87,13 @@ const LOCK_STALE_MS = 150_000;
 export default Plugin.define({
   id: "express-watch",
   async setup(ctx: any) {
+    // Фоновое дежурство — опционально и по умолчанию ВЫКЛЮЧЕНО: штатный часовой —
+    // сессия, запустившая /watch-express (иначе плагин и сессия исполнят команду дважды).
+    // Включается переменной окружения EXPRESS_WATCH_ENABLE=1 в процессе OpenCode-сервиса.
+    if (process.env.EXPRESS_WATCH_ENABLE !== "1") {
+      logLine(LOG, "background watch off — дежурит сессия /watch-express (включить фон: EXPRESS_WATCH_ENABLE=1)");
+      return () => {};
+    }
     const state = readState();
     let lockToken: string | null = null;
     const tryAcquire = (): void => {
@@ -113,9 +119,6 @@ export default Plugin.define({
     let running = false;
     const backlog: string[] = [];
     let execBusy = false;
-    let qrProc: { kill(): void } | null = null;
-    let lastQrSpawnAt = 0;
-    let qrPageLogged = false;
 
     const chat = () => state.watchChatId ?? CHAT_ID;
     const send = (text: string) => {
@@ -185,26 +188,12 @@ export default Plugin.define({
         }
         const exp = tokenExpiresMs();
         if (exp == null || exp < Date.now()) {
-          // Нет сессии: только QR (refresh/poll всё равно бы падали каждый тик).
-          // Сырой вывод auth qr НЕ логируем: там QR-арт = секретный payload.
-          if (!qrProc && Date.now() - lastQrSpawnAt > QR_BACKOFF_MS) {
-            lastQrSpawnAt = Date.now();
-            logLine(LOG, "no valid token: spawning auth qr");
-            qrProc = spawnQr(
-              (s) => {
-                const page = extractQrPage(String(s));
-                if (page && !qrPageLogged) {
-                  qrPageLogged = true;
-                  logLine(LOG, "qr page: " + page);
-                  toast("eXpress watch", "QR для скана открыт в браузере: " + page);
-                }
-              },
-              (code) => {
-                logLine(LOG, "auth qr exit code=" + code);
-                qrProc = null;
-                qrPageLogged = false;
-              },
-            );
+          // QR просит только /watch-express в сессии проекта — плагин страницу не плодит.
+          if (Date.now() - state.lastToastAt > TOAST_COOLDOWN_MS) {
+            state.lastToastAt = Date.now();
+            saveState(state);
+            logLine(LOG, "no valid token: открой проект в OpenCode и выполни /watch-express");
+            toast("eXpress watch", "Сессия eXpress истекла — выполни /watch-express в сессии проекта");
           }
           return;
         }
@@ -251,6 +240,23 @@ export default Plugin.define({
             state.watchChatId = adopted;
             saveState(state);
             logLine(LOG, "watch channel adopted from state file: " + adopted);
+          }
+        }
+        if (!state.watchChatId) {
+          // Состояние потеряно — ищем канал по точному имени в самом eXpress, второй не заводим.
+          const tagName = "OpenCode Watch " + machineTag(hostname());
+          const fr = await runCli(["chats", "find", tagName, "--type", "channel", "-o", "json"]);
+          if (fr.ok) {
+            try {
+              const list = JSON.parse(fr.stdout);
+              const want = tagName.trim().toLowerCase();
+              const hit = Array.isArray(list) ? list.find((c: any) => typeof c?.name === "string" && c.name.trim().toLowerCase() === want && typeof c?.group_chat_id === "string" && c.group_chat_id) : null;
+              if (hit) {
+                state.watchChatId = hit.group_chat_id;
+                saveState(state);
+                logLine(LOG, "watch channel adopted from eXpress: " + tagName + " " + hit.group_chat_id);
+              }
+            } catch {}
           }
         }
         if (!state.watchChatId) {

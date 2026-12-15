@@ -9,19 +9,7 @@ import { readJsonSafe, runCli, resolveDataDir } from '../.opencode/plugins/expre
 
 const chatIdOf = (raw) => (typeof raw?.watchChatId === 'string' && raw.watchChatId ? raw.watchChatId : null);
 
-export async function ensureWatchChannel({ statePath, hostnameValue = hostname(), run = runCli }) {
-  const raw = readJsonSafe(statePath);
-  const existing = chatIdOf(raw);
-  if (existing) return { created: false, id: existing };
-  const name = 'OpenCode Watch ' + machineTag(hostnameValue);
-  const r = await run(['chats', 'create', name, '--type', 'channel', '-o', 'json']);
-  if (!r.ok) return { created: false, error: 'chats create code=' + r.code + ': ' + String(r.stderr || r.stdout).slice(0, 200) };
-  let id = null;
-  try {
-    const j = JSON.parse(r.stdout);
-    if (typeof j?.group_chat_id === 'string' && j.group_chat_id) id = j.group_chat_id;
-  } catch {}
-  if (!id) return { created: false, error: 'в ответе chats create нет group_chat_id' };
+async function writeState(statePath, raw, id) {
   mkdirSync(dirname(statePath), { recursive: true });
   writeFileSync(
     statePath,
@@ -34,6 +22,46 @@ export async function ensureWatchChannel({ statePath, hostnameValue = hostname()
       watchChatId: id,
     }),
   );
+}
+
+/** Ищем уже существующий канал по точному имени (регистр не важен). Не нашёл — null
+ *  (CLI печатает «No chats matching» без JSON); упал — вераем ошибку, угадывать нельзя. */
+async function findChatByName({ run, name }) {
+  const r = await run(['chats', 'find', name, '--type', 'channel', '-o', 'json']);
+  if (!r.ok) return { error: 'chats find code=' + r.code + ': ' + String(r.stderr || r.stdout).slice(0, 200) };
+  let list = null;
+  try {
+    const j = JSON.parse(r.stdout);
+    if (Array.isArray(list = j)) list = j; else list = null;
+  } catch { list = null; }
+  if (!list) return { id: null };
+  const want = name.trim().toLowerCase();
+  const hit = list.find((c) => typeof c?.name === 'string' && c.name.trim().toLowerCase() === want && typeof c?.group_chat_id === 'string' && c.group_chat_id);
+  return { id: hit ? hit.group_chat_id : null };
+}
+
+export async function ensureWatchChannel({ statePath, hostnameValue = hostname(), run = runCli }) {
+  const raw = readJsonSafe(statePath);
+  const existing = chatIdOf(raw);
+  if (existing) return { created: false, id: existing };
+  const name = 'OpenCode Watch ' + machineTag(hostnameValue);
+  // Локального состояния нет — сначала ищем канал по имени в самом eXpress:
+  // потеря state.json не должна плодить второй канал.
+  const found = await findChatByName({ run, name });
+  if (found.error) return { created: false, error: found.error };
+  if (found.id) {
+    await writeState(statePath, raw, found.id);
+    return { created: false, adopted: true, id: found.id, name };
+  }
+  const r = await run(['chats', 'create', name, '--type', 'channel', '-o', 'json']);
+  if (!r.ok) return { created: false, error: 'chats create code=' + r.code + ': ' + String(r.stderr || r.stdout).slice(0, 200) };
+  let id = null;
+  try {
+    const j = JSON.parse(r.stdout);
+    if (typeof j?.group_chat_id === 'string' && j.group_chat_id) id = j.group_chat_id;
+  } catch {}
+  if (!id) return { created: false, error: 'в ответе chats create нет group_chat_id' };
+  await writeState(statePath, raw, id);
   return { created: true, id, name };
 }
 
