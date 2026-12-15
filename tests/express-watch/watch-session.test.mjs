@@ -53,6 +53,13 @@ test('/watch-express: QR только при отсутствии сессии, 
   assert.match(cmd, /⚡ \*\*OpenCode:/, 'ответы в канал с префиксом');
 });
 
+test('/watch-express: канал проверяется на живость ВСЕГДА (id из state.json мог быть покинут)', () => {
+  const cmd = rf(new URL('../../.opencode/command/watch-express.md', import.meta.url), 'utf8');
+  assert.match(cmd, /всегда/i, 'ensure вызывается и при needChannel=false');
+  assert.match(cmd, /chats info/, 'живость — по chat_info, а не по наличию id');
+  assert.match(cmd, /dropped/, 'покинутый канал не должен молча оставаться в state.json');
+});
+
 test('фоновый часовой выключен по умолчанию (иначе исполнит команду вместе с сессией дважды)', () => {
   const src = rf(new URL('../../.opencode/plugins/express-watch/index.ts', import.meta.url), 'utf8');
   assert.match(src, /EXPRESS_WATCH_ENABLE/, 'фон включается только явным флагом');

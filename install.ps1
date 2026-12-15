@@ -193,7 +193,7 @@ Step "Готово"
 if (Test-Path $StateFile) {
   try {
     $st = Get-Content $StateFile -Raw | ConvertFrom-Json
-    if ($st.watchChatId) { Note "канал часового уже есть (id $($st.watchChatId)) — новый создастся только если его удалить" }
+    if ($st.watchChatId) { Note "канал часового записан (id $($st.watchChatId)) — /watch-express проверит его живость и заведёт новый, если канал удалён или из него вышли" }
     if ($st.paused -eq $true) { Warn "часовой на паузе — /watch-express в сессии снимет её" }
   } catch {}
 }
