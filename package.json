@@ -1,0 +1,6 @@
+{
+  "name": "watch-express",
+  "version": "0.1.0",
+  "private": true,
+  "description": "OpenCode ↔ eXpress bridge: команды из канала eXpress исполняет OpenCode"
+}
