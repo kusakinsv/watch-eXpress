@@ -264,35 +264,35 @@ Expected: все 11 шагов `OK`; `state.json` содержит прежни�
   ровно пять позиций (каталог данных, стор CLI, QR-файлы в TEMP, `opencode.json.bak`,
   лога-файлы скрипта); коды возврата 0/1.
 
-- [ ] **Step 1: Скелет с SupportsShouldProcess**
+- [x] **Step 1: Скелет с SupportsShouldProcess**
 
 `[CmdletBinding(SupportsShouldProcess=$true)][OutputType()] param([switch]$KeepLogs)`;
 `#Requires -Version 5.1`; UTF-8 BOM; `if ($PSCmdlet.ShouldProcess(...))` на каждой удаляющей операции.
 
-- [ ] **Step 2: Пауза часового**
+- [x] **Step 2: Пауза часового**
 
 Если `state.json` в каталоге данных есть — выставить `paused=true` (`node -e` с путями
 через аргументы процесса, не через кавычки в PS) и `Try` остановить `opencode service stop`
 **не** вызывая (сервис принадлежит пользователю) — только сообщение «часовой снят с дежурства».
 
-- [ ] **Step 3: Отзыв локальной сессии**
+- [x] **Step 3: Отзыв локальной сессии**
 
 Если `dist\index.js` есть — `node … auth logout` (ошибку не считаем фатальной).
 
-- [ ] **Step 4: Удаление**
+- [x] **Step 4: Удаление**
 
 `Remove-Item -Recurse -Force` каталога данных (без `-KeepLogs` — только `state.json` и
 `watch.lock`, журнал оставляем), каталога стора `%APPDATA%\express-cli-nodejs`,
 `Get-ChildItem $env:TEMP -Filter express-qr-*.html`. Каждое — через `ShouldProcess`,
 отсутствие пути = «не найдено, пропускаем» (не ошибка).
 
-- [ ] **Step 5: Восстановление `opencode.json` и финальное сообщение**
+- [x] **Step 5: Восстановление `opencode.json` и финальное сообщение**
 
 Если рядом `opencode.json.bak` — восстановить поверх (через `ShouldProcess`), `.bak`
 оставить. Напечатать: путь клону и команду `Remove-Item -Recurse -Force '<путь>'` как
 последний шаг; отдельно перечислить, что **не** тронуто (Node, OpenCode, `~/.config/opencode`).
 
-- [ ] **Step 6: Проверка в фикстуре + на этой машине без удаления**
+- [x] **Step 6: Проверка в фикстуре + на этой машине без удаления**
 
 Run (фикстура): временный каталог с подставными `APPDATA`/`LOCALAPPDATA`/`TEMP` и копией
 `opencode.json`+`.bak` → `powershell -File uninstall.ps1` → ожидаем: подставные файлы
@@ -301,7 +301,7 @@ Run (эта машина): `powershell -NoProfile -ExecutionPolicy Bypass -File 
 Expected: список из пяти позиций с пометками, `Get-Content "$env:LOCALAPPDATA\express-watch\state.json"`
 (если каталог уже есть) не изменён, `$LASTEXITCODE` = 0.
 
-- [ ] **Step 7: Коммит**
+- [x] **Step 7: Коммит**
 
 `git add uninstall.ps1 uninstall.cmd && git commit -m "WATCH-INSTALL | uninstall.ps1: удаление только файлов eXpressBot"`
 

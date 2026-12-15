@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync, appendF
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const read = (p) => { try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return null; } };
+const read = (p) => { try { return JSON.parse(String(readFileSync(p, 'utf8')).replace(/^\uFEFF/, '')); } catch { return null; } };
 const MAX_SEEN = 500;
 
 export function mergeStates(dataRaw, legacyRaw) {

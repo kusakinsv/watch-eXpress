@@ -2,6 +2,8 @@ import test from 'node:test'; import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { patchMcpPath } from '../../scripts/set-mcp-path.mjs';
 import { mergeStates, moveRuntime } from '../../scripts/move-watch-state.mjs';
+import { pauseWatch } from '../../scripts/pause-watch.mjs';
+import { readJsonSafe } from '../../.opencode/plugins/express-watch/cli.mjs';
 
 test('patchMcpPath: меняет чужой абсолютный путь на путь клона, верный не трогает', () => {
   const src = '{\n  "mcp": { "express": { "command": ["node", "C:\\\\other\\\\repo\\\\tools\\\\express-cli\\\\dist\\\\index.js", "mcp"] } }\n}\n';
@@ -46,4 +48,27 @@ test('moveRuntime: переносит пустой каталог данных, 
   assert.ok(existsSync(join(plugin, 'state.json.legacy')));               // ничего не удаляется
   assert.ok(!existsSync(join(plugin, 'watch.lock')));
   assert.ok(existsSync(join(data, 'watch.lock')));
+});
+
+test('readJsonSafe: файл с BOM (сохранён Notepad/PowerShell) читается', () => {
+  const d = mkdtempSync(join(tmpdir(), 'ew-bom-')); const p = join(d, 'state.json');
+  writeFileSync(p, '\uFEFF' + JSON.stringify({ seen: ['a'], watchChatId: 'chat-1' }));
+  assert.deepEqual(readJsonSafe(p), { seen: ['a'], watchChatId: 'chat-1' });
+  const sp = join(d, 'sub-state.json');
+  writeFileSync(sp, '\uFEFF' + JSON.stringify({ seen: ['a'], paused: false, watchChatId: 'chat-1' }));
+  assert.deepEqual(pauseWatch(sp), { wasPaused: false, created: false });   // BOM не должен «обнулять» состояние
+  assert.equal(JSON.parse(readFileSync(sp, 'utf8').replace(/^\uFEFF/, '')).seen.length, 1);
+});
+
+test('pauseWatch: ставит paused=true, сохраняет seen/канал, создаёт файл если не было', () => {
+  const d = mkdtempSync(join(tmpdir(), 'ew-pause-'));
+  const p = join(d, 'state.json');
+  writeFileSync(p, JSON.stringify({ seen: ['a'], paused: false, watchChatId: 'chat-1' }));
+  assert.deepEqual(pauseWatch(p), { wasPaused: false, created: false });
+  const s = JSON.parse(readFileSync(p, 'utf8'));
+  assert.equal(s.paused, true); assert.deepEqual(s.seen, ['a']); assert.equal(s.watchChatId, 'chat-1');
+  assert.deepEqual(pauseWatch(p), { wasPaused: true, created: false });
+  const p2 = join(d, 'new', 'state.json');
+  assert.deepEqual(pauseWatch(p2), { wasPaused: false, created: true });
+  assert.equal(JSON.parse(readFileSync(p2, 'utf8')).paused, true);
 });

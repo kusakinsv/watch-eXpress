@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 export const CLI_ENTRY = fileURLToPath(new URL('../../../tools/express-cli/dist/index.js', import.meta.url));
+const parseJson = (text) => JSON.parse(String(text).replace(/^\uFEFF/, ''));
 export const STORE_PATH = join(process.env.APPDATA ?? '', 'express-cli-nodejs', 'Config', 'config.json');
 
 export function resolveDataDir(env) {
@@ -15,7 +16,7 @@ export function resolveDataDir(env) {
 export const DATA_DIR = resolveDataDir(process.env);
 
 export function readJsonSafe(path) {
-  try { return JSON.parse(readFileSync(path, 'utf8')); } catch { return null; }
+  try { return parseJson(readFileSync(path, 'utf8')); } catch { return null; }
 }
 
 export function runCli(args, timeoutMs = 30_000, entry = CLI_ENTRY) {
@@ -54,7 +55,7 @@ export function runCli(args, timeoutMs = 30_000, entry = CLI_ENTRY) {
 
 export function tokenExpiresMs(storePath = STORE_PATH) {
   try {
-    const raw = JSON.parse(readFileSync(storePath, 'utf8'));
+    const raw = parseJson(readFileSync(storePath, 'utf8'));
     const v = raw?.tokenExpiresAt;
     if (typeof v === 'number' && Number.isFinite(v)) return v;
     const t = Date.parse(v ?? '');
@@ -106,7 +107,7 @@ export function tryClaimLock(lockFile, token, nowMs, staleMs) {
  *  файл — false, текущие поля сохранены. */
 export function reloadState(state, path) {
   try {
-    const raw = JSON.parse(readFileSync(path, 'utf8'));
+    const raw = parseJson(readFileSync(path, 'utf8'));
     Object.assign(state, {
       seen: Array.isArray(raw.seen) ? raw.seen : state.seen,
       paused: raw.paused === true,
