@@ -60,3 +60,10 @@ export function machineTag(hostname, hash) {
 export function pickRawState(dataRaw, legacyRaw) {
   return dataRaw ?? legacyRaw ?? null;
 }
+
+/** Чей id канала часового использовать: живой приоритетнее; иначе — прочитанный с
+ *  диска (гонка: установщик создал канал, а живой экземпляр плагина ещё помнит null). */
+export function pickWatchChatId(memId, diskRaw) {
+  if (typeof memId === 'string' && memId) return memId;
+  return diskRaw && typeof diskRaw.watchChatId === 'string' && diskRaw.watchChatId ? diskRaw.watchChatId : null;
+}

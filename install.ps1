@@ -9,12 +9,13 @@ $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
 $Root = $PSScriptRoot
-$Total = 11
+$Total = 13
 $script:N = 0
 
 $PluginDir = Join-Path $Root '.opencode\plugins\express-watch'
 $DataDir = Join-Path $env:LOCALAPPDATA 'express-watch'
 $WatchLog = Join-Path $DataDir 'watch.log'
+$StateFile = Join-Path $DataDir 'state.json'
 $CliDist = Join-Path $Root 'tools\express-cli\dist\index.js'
 
 function Clear-QrPages {
@@ -159,6 +160,17 @@ if ($Check) {
 }
 else { Ok $patch.text }
 
+Step "Проверяем файлы часового"
+$entry = Join-Path $PluginDir 'index.ts'
+$off = Join-Path $PluginDir 'index.ts.disabled'
+if (-not (Test-Path $entry) -and (Test-Path $off)) {
+  if ($Check) { Warn "файл плагина переименован в index.ts.disabled — обычный запуск install.cmd вернёт его" }
+  else { Rename-Item $off 'index.ts'; Warn "вернули index.ts.disabled в index.ts (плагин часового был отключён)" }
+}
+if (Test-Path $entry) { Ok "плагин express-watch на месте" }
+elseif ($Check) { Warn "нет файла .opencode\plugins\express-watch\index.ts — часовой не сможет работать" }
+else { Fail "нет файла плагина часового: .opencode\plugins\express-watch\index.ts — склонируйте репозиторий заново" }
+
 Step "Переносим состояние часового в каталог данных"
 if ($Check) {
   if (Test-Path (Join-Path $DataDir 'state.json')) { Ok "каталог данных: $DataDir" }
@@ -230,6 +242,26 @@ else {
   Ok "сессия eXpress получена"
 }
 
+Step "Создаём канал часового"
+if ($SkipQr) {
+  Note "пропущено (-SkipQr) — канал создастся обычным запуском или сам часовой после входа"
+}
+elseif ($Check) {
+  $chId = $null
+  if (Test-Path $StateFile) { try { $chId = (Get-Content $StateFile -Raw | ConvertFrom-Json).watchChatId } catch {} }
+  if ($chId) { Ok "канал есть (id $chId)" } else { Warn "канала ещё нет — обычный запуск создаст его сразу после QR" }
+}
+else {
+  $res = Invoke-ToolText 'node' @((Join-Path $Root 'scripts\ensure-watch-channel.mjs'), 'ensure')
+  $jsonLine = (($res.text -split "`r?`n") | Where-Object { $_ -match '^\s*\{' } | Select-Object -Last 1)
+  $chan = $null
+  if ($jsonLine) { try { $chan = $jsonLine | ConvertFrom-Json } catch {} }
+  if ($res.code -ne 0 -or -not $chan -or -not $chan.id) { Fail "не удалось создать канал часового: $($res.text)" }
+  $script:ChanCreated = ($chan.created -eq $true)
+  $script:ChanName = "$($chan.name)"
+  if ($script:ChanCreated) { Ok "создан канал: $($chan.name) (id $($chan.id))" } else { Ok "канал уже был (id $($chan.id))" }
+}
+
 Step "Проверяем мост и поднимаем сервис OpenCode"
 if ($SkipQr) {
   Note "пропущено (-SkipQr)"
@@ -271,27 +303,41 @@ else {
     }
     try { Receive-Job $job -ErrorAction SilentlyContinue | Out-Null } catch {}
     try { Remove-Job $job -Force -ErrorAction SilentlyContinue } catch {}
-    $seen = $false
-    for ($i = 0; $i -lt 24 -and -not $seen; $i++) {
+    $attached = $false
+    for ($i = 0; $i -lt 36 -and -not $attached; $i++) {
       Start-Sleep -Seconds 5
-      if ((Test-Path $lockFile) -and ((Get-Date) - (Get-Item $lockFile).LastWriteTime).TotalSeconds -lt 150) { $seen = $true }
+      if (Test-Path $StateFile) {
+        try {
+          $stj = Get-Content $StateFile -Raw | ConvertFrom-Json
+          if ($stj.watchChatId -and (Test-Path $lockFile) -and ((Get-Date) - (Get-Item $lockFile).LastWriteTime).TotalSeconds -lt 150) { $attached = $true }
+        } catch {}
+      }
       if ((Test-Path $watchLog) -and (Get-Item $watchLog).Length -gt $before) {
         $tail = (Get-Content $watchLog -Tail 20 -ErrorAction SilentlyContinue) -join "`n"
-        if ($tail -match 'lock acquired|часовой активен') { $seen = $true }
+        if ($tail -match 'lock acquired|baseline recorded|часовой активен|часовой вернулся') { $attached = $true }
       }
     }
-    if ($seen) { Ok "часовой работает" }
-    else { Warn "часовой не объявился за 3 минуты. Открой OpenCode в папке $Root один раз, дальше он сам." }
+    if ($attached) {
+      Ok "часовой подключился к каналу — можно слать команды"
+      if ($script:ChanCreated) {
+        $g = Invoke-Tool 'node' @((Join-Path $Root 'scripts\ensure-watch-channel.mjs'), 'greet') $null
+        if ($g -eq 0) { Ok "в канале приветствие" } else { Warn "приветствие не ушло, не критично — повтор: node scripts\ensure-watch-channel.mjs greet" }
+      }
+    }
+    else {
+      Warn "канал готов, но часовой к нему не подключился за 3 минуты — выполните «opencode service restart»; канал уже в списке, команды до подключения накопятся"
+    }
   }
 }
 
 Step "Готово"
-$stateFile = Join-Path $DataDir 'state.json'
-$machine = [System.Net.Dns]::GetHostName()
-if (Test-Path $stateFile) {
+if (Test-Path $StateFile) {
   try {
-    $st = Get-Content $stateFile -Raw | ConvertFrom-Json
-    if ($st.watchChatId) { Note "канал: OpenCode Watch $machine (id $($st.watchChatId))" }
+    $st = Get-Content $StateFile -Raw | ConvertFrom-Json
+    if ($st.watchChatId) {
+      $name = if ($script:ChanName) { $script:ChanName } else { "OpenCode Watch $([System.Net.Dns]::GetHostName())" }
+      Note "канал: $name (id $($st.watchChatId)) — пиши команды в него"
+    }
     if ($st.paused -eq $true) { Warn "часовой на паузе — напиши в канал /start" }
   } catch {}
 }

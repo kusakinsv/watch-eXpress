@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, unlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { hostname } from "node:os";
-import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, extractQrPage, pickRawState, SELF_PREFIX } from "./core.mjs";
+import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, extractQrPage, pickRawState, pickWatchChatId, SELF_PREFIX } from "./core.mjs";
 import { logLine, runCli, toast, tokenExpiresMs, spawnQr, tryClaimLock, reloadState, readJsonSafe, DATA_DIR } from "./cli.mjs";
 
 const CHAT_ID = "5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f"; // канал по умолчанию до переезда (фолбэк)
@@ -242,6 +242,16 @@ export default Plugin.define({
           failN = 0;
           logLine(LOG, "ONLINE");
           if (wasOffline) void send("часовой вернулся");
+        }
+        if (!state.watchChatId) {
+          // Гонка с установкой: install.ps1 мог создать канал, пока этот экземпляр держал
+          // в памяти null. Сначала перечитаем диск — иначе завели бы второй канал.
+          const adopted = pickWatchChatId(state.watchChatId, readJsonSafe(STATE));
+          if (adopted) {
+            state.watchChatId = adopted;
+            saveState(state);
+            logLine(LOG, "watch channel adopted from state file: " + adopted);
+          }
         }
         if (!state.watchChatId) {
           const tag = machineTag(hostname());
