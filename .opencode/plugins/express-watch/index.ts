@@ -1,11 +1,10 @@
 import { Plugin } from "@opencode/plugin";
 import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, statSync, unlinkSync } from "node:fs";
-import { needsRefresh, parseControl, selectNew } from "./core.mjs";
+import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, SELF_PREFIX } from "./core.mjs";
 import { logLine, runCli, toast, tokenExpiresMs } from "./cli.mjs";
 
 const CHAT_ID = "5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f";
-const POLL_MS = 60_000;
 const EXEC_TIMEOUT_MS = 900_000;
 const REFRESH_MARGIN_MS = 3_600_000;
 const TOAST_COOLDOWN_MS = 3_600_000;
@@ -21,6 +20,7 @@ interface WatchState {
   paused: boolean;
   baseline: boolean;
   lastToastAt: number;
+  lastActivityAt: number;
 }
 
 function readState(): WatchState {
@@ -31,9 +31,10 @@ function readState(): WatchState {
       paused: raw.paused === true,
       baseline: raw.baseline === true,
       lastToastAt: typeof raw.lastToastAt === "number" ? raw.lastToastAt : 0,
+      lastActivityAt: typeof raw.lastActivityAt === "number" ? raw.lastActivityAt : 0,
     };
   } catch {
-    return { seen: [], paused: false, baseline: false, lastToastAt: 0 };
+    return { seen: [], paused: false, baseline: false, lastToastAt: 0, lastActivityAt: 0 };
   }
 }
 
@@ -49,9 +50,12 @@ function execPrompt(cmd: string): string {
   return (
     "Ты — исполнитель одной команды из мессенджера eXpress, канал «Ai-Coordinator» " +
     `(chat_id ${CHAT_ID}). Выполни команду и отправь ОДИН итоговый ответ в этот канал ` +
-    "инструментом express send_message, начиная его с «⚡ opencode: ». Не следи за каналом " +
+    "инструментом express send_message, начиная его с «" + SELF_PREFIX + "». Не следи за каналом " +
     "(никаких wait_for_messages/циклов/слежения), ждущих инструментов не вызывай. Команда " +
     "деструктивная или неоднозначная — не выполняй, а отправь в канал запрос уточнения. " +
+    "Оформление ответа: код, диффы и логи оборачивай в ЗАКРЫТЫЕ fenced-блоки (тройные кавычки " +
+    "открывать и закрывать); одиночные `бэктики` и код отступами не применять — eXpress их не " +
+    "отображает; **жирный** и _курсив_ допустимы. " +
     `Команда: """${cmd}"""`
   );
 }
@@ -99,7 +103,11 @@ export default Plugin.define({
     const backlog: string[] = [];
     let execBusy = false;
 
-    const send = (text: string) => runCli(["send", "message", CHAT_ID, text]);
+    const send = (text: string) => {
+      state.lastActivityAt = Date.now();
+      saveState(state);
+      return runCli(["send", "message", CHAT_ID, SELF_PREFIX + text]);
+    };
 
     // prompt() resolves as soon as the prompt is ACCEPTED, not when the agent finishes
     // (observed 14.12). True completion = durable execution event for our session.
@@ -193,10 +201,10 @@ export default Plugin.define({
           offline = false;
           failN = 0;
           logLine(LOG, "ONLINE");
-          if (wasOffline) void send("⚡ opencode: сторож вернулся");
+          if (wasOffline) void send("сторож вернулся");
         }
         const fresh = selectNew(msgs, state.seen);
-        state.seen = [...state.seen, ...msgs.map((m) => m.sync_id)].slice(-MAX_SEEN);
+        state.seen = dedupe([...state.seen, ...msgs.map((m) => m.sync_id)]).slice(-MAX_SEEN);
         if (!state.baseline) {
           state.baseline = true;
           saveState(state);
@@ -209,20 +217,22 @@ export default Plugin.define({
           if (control === "stop") {
             state.paused = true;
             saveState(state);
-            void send("⚡ opencode: сторож на паузе");
+            void send("сторож на паузе");
             continue;
           }
           if (control === "start") {
             state.paused = false;
             saveState(state);
-            void send("⚡ opencode: сторож активен");
+            void send("сторож активен");
             continue;
           }
           if (state.paused) continue; // команды во время паузы гасятся, control — выше
           if (backlog.length >= MAX_BACKLOG) {
-            void send("⚡ opencode: занят, подожди");
+            void send("занят, подожди");
             continue;
           }
+          state.lastActivityAt = Date.now();
+          saveState(state);
           backlog.push(m.body.trim());
           void pumpQueue();
         }
@@ -233,10 +243,15 @@ export default Plugin.define({
       }
     }
 
-    void tick();
-    const timer = setInterval(() => void tick(), POLL_MS);
+    // Self-rescheduling chain (no setInterval): the delay adapts — active window after the
+    // last command/reply vs. idle. Exactly one pending timer per context.
+    let timer: any;
+    const arm = (): void => {
+      timer = setTimeout(() => void tick().finally(arm), nextDelay(Date.now(), state.lastActivityAt));
+    };
+    void tick().finally(arm);
     return () => {
-      clearInterval(timer);
+      clearTimeout(timer);
       releaseLock();
       logLine(LOG, "unloaded (lock released)");
     };
