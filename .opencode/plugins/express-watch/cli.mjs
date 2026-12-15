@@ -71,3 +71,24 @@ export function logLine(file, line) {
     appendFileSync(file, new Date().toISOString() + ' ' + line + '\n');
   } catch {}
 }
+
+/**
+ * Long-running spawn of `auth qr` without runCli's 30s kill (QR long-poll needs minutes).
+ * stdout/stderr stream into onLog; process exit reported via onExit.
+ */
+export function spawnQr(onLog, onExit, entry = CLI_ENTRY) {
+  let child;
+  try {
+    child = spawn('node', [entry, 'auth', 'qr'], {
+      env: { ...process.env, NODE_OPTIONS: (process.env.NODE_OPTIONS ? process.env.NODE_OPTIONS + ' ' : '') + '--use-system-ca' },
+    });
+  } catch (e) {
+    onExit(-1);
+    return { kill() {} };
+  }
+  child.stdout?.on('data', (d) => onLog(String(d)));
+  child.stderr?.on('data', (d) => onLog(String(d)));
+  child.on('error', (e) => { onLog('spawnQr error: ' + e); onExit(-1); });
+  child.on('close', (code) => onExit(code ?? -1));
+  return { kill() { try { child.kill(); } catch {} } };
+}

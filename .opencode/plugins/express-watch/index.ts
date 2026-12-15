@@ -1,15 +1,17 @@
 import { Plugin } from "@opencode/plugin";
 import { fileURLToPath } from "node:url";
 import { readFileSync, writeFileSync, statSync, unlinkSync } from "node:fs";
-import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, SELF_PREFIX } from "./core.mjs";
-import { logLine, runCli, toast, tokenExpiresMs } from "./cli.mjs";
+import { hostname } from "node:os";
+import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, SELF_PREFIX } from "./core.mjs";
+import { logLine, runCli, toast, tokenExpiresMs, spawnQr } from "./cli.mjs";
 
-const CHAT_ID = "5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f";
+const CHAT_ID = "5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f"; // канал по умолчанию до переезда (фолбэк)
 const EXEC_TIMEOUT_MS = 900_000;
 const REFRESH_MARGIN_MS = 3_600_000;
 const TOAST_COOLDOWN_MS = 3_600_000;
 const MAX_SEEN = 500;
 const MAX_BACKLOG = 5;
+const QR_BACKOFF_MS = 120_000;
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const LOG = fileURLToPath(new URL("watch.log", import.meta.url));
@@ -21,6 +23,7 @@ interface WatchState {
   baseline: boolean;
   lastToastAt: number;
   lastActivityAt: number;
+  watchChatId: string | null;
 }
 
 function readState(): WatchState {
@@ -32,9 +35,10 @@ function readState(): WatchState {
       baseline: raw.baseline === true,
       lastToastAt: typeof raw.lastToastAt === "number" ? raw.lastToastAt : 0,
       lastActivityAt: typeof raw.lastActivityAt === "number" ? raw.lastActivityAt : 0,
+      watchChatId: typeof raw.watchChatId === "string" && raw.watchChatId ? raw.watchChatId : null,
     };
   } catch {
-    return { seen: [], paused: false, baseline: false, lastToastAt: 0, lastActivityAt: 0 };
+    return { seen: [], paused: false, baseline: false, lastToastAt: 0, lastActivityAt: 0, watchChatId: null };
   }
 }
 
@@ -46,10 +50,10 @@ function saveState(s: WatchState): void {
   }
 }
 
-function execPrompt(cmd: string): string {
+function execPrompt(cmd: string, chatId: string): string {
   return (
-    "Ты — исполнитель одной команды из мессенджера eXpress, канал «Ai-Coordinator» " +
-    `(chat_id ${CHAT_ID}). Выполни команду и отправь ОДИН итоговый ответ в этот канал ` +
+    "Ты — исполнитель одной команды из мессенджера eXpress, канал сторожа OpenCode " +
+    `(chat_id ${chatId}). Выполни команду и отправь ОДИН итоговый ответ в этот канал ` +
     "инструментом express send_message, начиная его с «" + SELF_PREFIX + "». Не следи за каналом " +
     "(никаких wait_for_messages/циклов/слежения), ждущих инструментов не вызывай. Команда " +
     "деструктивная или неоднозначная — не выполняй, а отправь в канал запрос уточнения. " +
@@ -102,11 +106,14 @@ export default Plugin.define({
     let running = false;
     const backlog: string[] = [];
     let execBusy = false;
+    let qrProc: { kill(): void } | null = null;
+    let lastQrSpawnAt = 0;
 
+    const chat = () => state.watchChatId ?? CHAT_ID;
     const send = (text: string) => {
       state.lastActivityAt = Date.now();
       saveState(state);
-      return runCli(["send", "message", CHAT_ID, SELF_PREFIX + text]);
+      return runCli(["send", "message", chat(), SELF_PREFIX + text]);
     };
 
     // prompt() resolves as soon as the prompt is ACCEPTED, not when the agent finishes
@@ -140,7 +147,7 @@ export default Plugin.define({
         const s: any = await ctx.session.create({ location: { directory: ROOT } });
         logLine(LOG, `exec start session=${s?.id ?? "?"} cmd=${JSON.stringify(cmd.slice(0, 120))}`);
         const ended = waitForEnd(String(s?.id ?? ""));
-        await ctx.session.prompt({ sessionID: s.id, text: execPrompt(cmd) });
+        await ctx.session.prompt({ sessionID: s.id, text: execPrompt(cmd, chat()) });
         const timeout = new Promise<"timeout">((res) => setTimeout(() => res("timeout"), EXEC_TIMEOUT_MS));
         const raced = await Promise.race([ended, timeout]);
         logLine(LOG, `exec ${raced} session=${s?.id ?? "?"}`);
@@ -168,11 +175,28 @@ export default Plugin.define({
             return;
           }
         }
+        const exp = tokenExpiresMs();
+        if ((exp == null || exp < Date.now()) && !qrProc && Date.now() - lastQrSpawnAt > QR_BACKOFF_MS) {
+          lastQrSpawnAt = Date.now();
+          logLine(LOG, "no valid token: spawning auth qr");
+          qrProc = spawnQr(
+            (s) => {
+              logLine(LOG, "qr: " + String(s).trim());
+              const m = String(s).match(/file:\/\/\/\S*express-qr-\S*\.html/);
+              if (m) toast("eXpress watch", "QR для скана открыт в браузере: " + m[0]);
+            },
+            (code) => {
+              logLine(LOG, "auth qr exit code=" + code);
+              qrProc = null;
+            },
+          );
+          return;
+        }
         if (needsRefresh(tokenExpiresMs(), Date.now(), REFRESH_MARGIN_MS)) {
           const r = await runCli(["auth", "refresh"]);
           logLine(LOG, "auth refresh code=" + r.code + (r.ok ? "" : " " + (r.stderr || r.stdout).slice(0, 200)));
         }
-        const poll = await runCli(["messages", "list", CHAT_ID, "-n", "50", "-o", "json"]);
+        const poll = await runCli(["messages", "list", chat(), "-n", "50", "-o", "json"]);
         let msgs: any[] | null = null;
         if (poll.ok) {
           try {
@@ -202,6 +226,27 @@ export default Plugin.define({
           failN = 0;
           logLine(LOG, "ONLINE");
           if (wasOffline) void send("сторож вернулся");
+        }
+        if (!state.watchChatId) {
+          const tag = machineTag(hostname());
+          const name = "OpenCode Watch " + tag;
+          const cr = await runCli(["chats", "create", name, "--type", "channel", "-o", "json"]);
+          let newId: string | null = null;
+          if (cr.ok) {
+            try {
+              const j = JSON.parse(cr.stdout);
+              if (j && typeof j.group_chat_id === "string") newId = j.group_chat_id;
+            } catch {}
+          }
+          if (!newId) {
+            logLine(LOG, "channel create failed: code=" + cr.code + " " + (cr.stderr || cr.stdout).slice(0, 200));
+            return;
+          }
+          state.watchChatId = newId;
+          saveState(state);
+          logLine(LOG, "watch channel created: " + name + " " + newId);
+          void runCli(["send", "message", CHAT_ID, SELF_PREFIX + "сторож переехал в канал " + name + " — пиши туда"]);
+          void send("сторож активен");
         }
         const fresh = selectNew(msgs, state.seen);
         state.seen = dedupe([...state.seen, ...msgs.map((m) => m.sync_id)]).slice(-MAX_SEEN);
