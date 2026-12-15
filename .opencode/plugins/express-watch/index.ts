@@ -1,9 +1,10 @@
 import { Plugin } from "@opencode/plugin";
 import { fileURLToPath } from "node:url";
-import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { readFileSync, writeFileSync, unlinkSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { hostname } from "node:os";
 import { needsRefresh, parseControl, selectNew, dedupe, nextDelay, machineTag, extractQrPage, SELF_PREFIX } from "./core.mjs";
-import { logLine, runCli, toast, tokenExpiresMs, spawnQr, tryClaimLock, reloadState } from "./cli.mjs";
+import { logLine, runCli, toast, tokenExpiresMs, spawnQr, tryClaimLock, reloadState, DATA_DIR, migrateLegacyFiles } from "./cli.mjs";
 
 const CHAT_ID = "5a4d0ed5-28e5-52a1-a3dd-e76e343fbe9f"; // канал по умолчанию до переезда (фолбэк)
 const EXEC_TIMEOUT_MS = 900_000;
@@ -14,8 +15,11 @@ const MAX_BACKLOG = 5;
 const QR_BACKOFF_MS = 120_000;
 
 const ROOT = fileURLToPath(new URL("../../..", import.meta.url));
-const LOG = fileURLToPath(new URL("watch.log", import.meta.url));
-const STATE = fileURLToPath(new URL("state.json", import.meta.url));
+const PLUGIN_DIR = fileURLToPath(new URL(".", import.meta.url));
+const DIR = DATA_DIR || PLUGIN_DIR;
+try { mkdirSync(DIR, { recursive: true }); } catch {}
+const LOG = join(DIR, "watch.log");
+const STATE = join(DIR, "state.json");
 
 interface WatchState {
   seen: string[];
@@ -68,8 +72,13 @@ function execPrompt(cmd: string, chatId: string): string {
 // hot-reload WITHOUT running cleanup, so the singleton is a lock file refreshed by the
 // holder every tick (heartbeat). A dead holder's lock goes stale in ~2.5 min and any
 // idle instance takes it over on its next tick.
-const LOCK = fileURLToPath(new URL("watch.lock", import.meta.url));
+const LOCK = join(DIR, "watch.lock");
 const LOCK_STALE_MS = 150_000;
+
+if (DATA_DIR) {
+  const moved = migrateLegacyFiles(PLUGIN_DIR, DATA_DIR);
+  if (moved.length) logLine(LOG, "migrated from plugin dir: " + moved.join(","));
+}
 
 export default Plugin.define({
   id: "express-watch",

@@ -1,10 +1,33 @@
 import { spawn } from 'node:child_process';
-import { appendFileSync, readFileSync, writeFileSync, statSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync, statSync, mkdirSync, renameSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 export const CLI_ENTRY = fileURLToPath(new URL('../../../tools/express-cli/dist/index.js', import.meta.url));
 export const STORE_PATH = join(process.env.APPDATA ?? '', 'express-cli-nodejs', 'Config', 'config.json');
+
+export function resolveDataDir(env) {
+  const e = env ?? process.env;
+  if (e.EXPRESS_WATCH_DATA_DIR) return e.EXPRESS_WATCH_DATA_DIR;
+  return e.LOCALAPPDATA ? join(e.LOCALAPPDATA, 'express-watch') : '';
+}
+
+export const DATA_DIR = resolveDataDir(process.env);
+const RUNTIME_FILES = ['state.json', 'watch.log', 'watch.lock'];
+
+export function migrateLegacyFiles(pluginDir, dataDir) {
+  if (!pluginDir || !dataDir || pluginDir === dataDir) return [];
+  try { mkdirSync(dataDir, { recursive: true }); } catch {}
+  const moved = [];
+  for (const f of RUNTIME_FILES) {
+    const from = join(pluginDir, f);
+    const to = join(dataDir, f);
+    try {
+      if (existsSync(from) && !existsSync(to)) { renameSync(from, to); moved.push(f); }
+    } catch {}
+  }
+  return moved;
+}
 
 export function runCli(args, timeoutMs = 30_000, entry = CLI_ENTRY) {
   return new Promise((resolve) => {
