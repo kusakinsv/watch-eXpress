@@ -57,7 +57,7 @@
   `export function migrateLegacyFiles(pluginDir: string, dataDir: string): string[]`;
   `index.ts` → константы `LOG`/`STATE`/`LOCK` берутся из `DATA_DIR`.
 
-- [ ] **Step 1: Написать падающий тест** `tests/express-watch/data-dir.test.mjs`
+- [x] **Step 1: Написать падающий тест** `tests/express-watch/data-dir.test.mjs`
 
 ```js
 test('resolveDataDir: %LOCALAPPDATA%\\express-watch, override EXPRESS_WATCH_DATA_DIR', () => {
@@ -68,12 +68,12 @@ test('resolveDataDir: %LOCALAPPDATA%\\express-watch, override EXPRESS_WATCH_DATA
 test('migrateLegacyFiles: переносит state/log/lock, существующие не трогает', () => { /* mkdtemp: пишем state.json+watch.log+watch.lock в pluginDir, вызываем, проверяем содержимое в dataDir и отсутствие в pluginDir; затем кладём свой state.json в dataDir и ещё state.json в pluginDir -> свой остался, вернулся ['state.json'] не перенесённым (в возвращаемом списке его нет) */ });
 ```
 
-- [ ] **Step 2: Прогнать, убедиться что падает**
+- [x] **Step 2: Прогнать, убедиться что падает**
 
 Run: `node --test "tests/express-watch/data-dir.test.mjs"`
 Expected: FAIL (`resolveDataDir` не экспортируется)
 
-- [ ] **Step 3: Реализовать в `cli.mjs`**
+- [x] **Step 3: Реализовать в `cli.mjs`**
 
 `resolveDataDir(env)` → `env.EXPRESS_WATCH_DATA_DIR` (если непустая), иначе
 `env.LOCALAPPDATA ? join(env.LOCALAPPDATA, 'express-watch') : ''`.
@@ -83,19 +83,19 @@ Expected: FAIL (`resolveDataDir` не экспортируется)
 `dataDir`; создаёт `dataDir`; возвращает имена перенесённых; при любой ошибке файла —
 оставляет его на месте и не бросает.
 
-- [ ] **Step 4: Перевести `index.ts` на каталог данных**
+- [x] **Step 4: Перевести `index.ts` на каталог данных**
 
 `const DIR = DATA_DIR || fileURLToPath(new URL('.', import.meta.url))`;
 `LOG/STATE/LOCK = join(DIR, 'watch.log'|'state.json'|'watch.lock')`; перед `readState()`
 в `setup` — `migrateLegacyFiles(<каталог плагина>, DIR)` при непустом `DATA_DIR`,
 результат в `logLine(LOG, "migrated: …")`. `saveState` создаёт каталог (`mkdirSync recursive`).
 
-- [ ] **Step 5: Прогнать всю сюиту мейна**
+- [x] **Step 5: Прогнать всю сюиту мейна**
 
 Run: `node --test "tests/express-watch/*.test.mjs"`
 Expected: PASS, 16 тестов (было 14 + 2 новых), 0 fail
 
-- [ ] **Step 6: Коммит**
+- [x] **Step 6: Коммит**
 
 `git add .opencode/plugins/express-watch tests/express-watch && git commit -m "WATCH-INSTALL | рантайм-файлы плагина в каталог данных (read-only откат на legacy)"`
 
@@ -125,39 +125,39 @@ Expected: PASS, 16 тестов (было 14 + 2 новых), 0 fail
   шаги QR и ожидания канала — для повторных прогонов); файлы `opencode.json.bak`,
   `%LOCALAPPDATA%\express-watch\`; коды возврата 0/1.
 
-- [ ] **Step 1: Скелет с выводом и флагами**
+- [x] **Step 1: Скелет с выводом и флагами**
 
 `[CmdletBinding()][OutputType()] param([switch]$Check,[switch]$SkipQr)`;
 `#Requires -Version 5.1`; UTF-8 BOM; функция `Step($n,$msg)` / `Fail($msg)` (пишет
 `ОШИБКА:`, `exit 1`); `Push-Location $PSScriptRoot`.
 
-- [ ] **Step 2: Шаги 1–3 (платформа, Node ≥ 22, OpenCode)**
+- [x] **Step 2: Шаги 1–3 (платформа, Node ≥ 22, OpenCode)**
 
 `$PSVersionTable.PSVersion.Major -ge 5`; `node -v` → мажор ≥ 22, иначе
 `ОШИБКА: установите Node.js LTS — https://nodejs.org/ru , затем перезапустите скрипт`;
 `opencode --version`, иначе `ОШИБКА: установите OpenCode — https://opencode.ai/ , затем перезапустите скрипт`.
 При `-Check` эти же шаги печатают статус и продолжают дальше без записи файлов.
 
-- [ ] **Step 3: Шаг 4 — сборка фoorка**
+- [x] **Step 3: Шаг 4 — сборка фoorка**
 
 `npm install` и `npm run build` в `tools\express-cli` (вывод — в `$env:TEMP\ew-install-npm.log`,
 в консоль только последние 3 строки при провале); проверка `Test-Path tools\express-cli\dist\index.js`,
 иначе `ОШИБКА: сборка не дала dist\index.js — см. $env:TEMP\ew-install-npm.log (корпоративный прокси?)`.
 
-- [ ] **Step 4: Шаг 5 — конфиг CLI**
+- [x] **Step 4: Шаг 5 — конфиг CLI**
 
 Если `Config\config.json` в `%APPDATA%\express-cli-nodejs\` нет или в нём нет
 `config.ets_host` — создать файл с четырьмя значениями из Global Constraints
 (`ConvertTo-Json`, `UTF8` без BOM). Если есть — `OK (конфиг уже был, не трогали)`.
 
-- [ ] **Step 5: Шаг 6 — путь MCP в `opencode.json`**
+- [x] **Step 5: Шаг 6 — путь MCP в `opencode.json`**
 
 Читать текст; регуляркой заменить содержимое между кавычками строки, содержащей
 `tools\express-cli\dist\index.js`, на `"$PSScriptRoot\tools\express-cli\dist\index.js"`
 (обратные слеши удвоены); если совпадений 0 — `ОШИБКА: в opencode.json нет секции mcp.express`;
 если путь уже верный — ничего не писать. При первой записи — `Copy-Item opencode.json opencode.json.bak`.
 
-- [ ] **Step 6: Шаг 7 — каталог данных (единственный писатель)**
+- [x] **Step 6: Шаг 7 — каталог данных (единственный писатель)**
 
 `New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\express-watch"`; для каждого из
 `state.json`/`watch.log`/`watch.lock` в каталоге плагина: нет в каталоге данных →
@@ -167,18 +167,18 @@ Expected: PASS, 16 тестов (было 14 + 2 новых), 0 fail
 данные с разделителем и убрать legacy под `.legacy`. Операция повторяемая (идемпотентна)
 и делается до запуска/перезагрузки сервиса.
 
-- [ ] **Step 7: Шаг 8 — тесты ядра**
+- [x] **Step 7: Шаг 8 — тесты ядра**
 
 `node --test "tests/express-watch/*.test.mjs"`; при коде ≠ 0 —
 `ОШИБКА: тесты плагина не прошли — установка остановлена`. При `-Check` — тот же прогон,
 но провал печатается предупреждением.
 
-- [ ] **Step 8: `install.cmd`**
+- [x] **Step 8: `install.cmd`**
 
 `@echo off` + `powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" %*`
 (кириллица в `.cmd` не используется).
 
-- [ ] **Step 9: Проверка на этой машине**
+- [x] **Step 9: Проверка на этой машине**
 
 Run: `powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -Check -SkipQr`
 Expected: шаги 1–8 напечатаны с `OK`, файл `opencode.json` не изменён (`git status --short` пуст),
@@ -190,7 +190,7 @@ Run (пути с пробелом и кириллицей): скопироват
 Expected: те же `OK`/предупреждения, ни одной ошибки парсинга (`Точное совпадение не найдено`,
 `Не удается связать`), `opencode.json` в фикстуре указывает на каталог фикстуры.
 
-- [ ] **Step 10: Коммит**
+- [x] **Step 10: Коммит**
 
 `git add install.ps1 install.cmd && git commit -m "WATCH-INSTALL | install.ps1: проверки, сборка, конфиг, путь MCP, каталог данных, тесты"`
 
