@@ -13,7 +13,10 @@ export function qrPagePath(registrationId: string, dir: string = tmpdir()): { fi
 }
 
 /** Пишет HTML-страницу QR (внутри только registration_id + картинка) и запоминает путь,
- *  чтобы closeQrPage() убрал файл после входа. mode 0o600 — файл читается владельцем. */
+ *  чтобы closeQrPage() убрал файл после входа. mode 0o600 на Windows не работает
+ *  (права задаёт ACL каталога %TEMP% пользователя), так что секрет защищается только
+ *  тем, что файл вовремя удаляется. lastPagePath одна на модуль: два параллельных
+ *  QR-логина в одном процессе оставят первую страницу — CLI так не делает. */
 export function writeQrPage(html: string, registrationId: string, dir: string = tmpdir()): { filePath: string; fileUrl: string } {
   const { filePath, fileUrl } = qrPagePath(registrationId, dir);
   writeFileSync(filePath, html, { encoding: "utf8", mode: 0o600 });

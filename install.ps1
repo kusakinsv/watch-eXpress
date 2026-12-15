@@ -12,12 +12,16 @@ $Root = $PSScriptRoot
 $Total = 11
 $script:N = 0
 
-$env:NODE_OPTIONS = if ($env:NODE_OPTIONS) { $env:NODE_OPTIONS + ' --use-system-ca' } else { '--use-system-ca' }
-
 $PluginDir = Join-Path $Root '.opencode\plugins\express-watch'
 $DataDir = Join-Path $env:LOCALAPPDATA 'express-watch'
 $WatchLog = Join-Path $DataDir 'watch.log'
 $CliDist = Join-Path $Root 'tools\express-cli\dist\index.js'
+
+function Clear-QrPages {
+  @(Get-ChildItem $env:TEMP -Filter 'express-qr-*.html' -ErrorAction SilentlyContinue) | ForEach-Object {
+    try { Remove-Item $_.FullName -Force } catch {}
+  }
+}
 
 function Step([string]$m) { $script:N++; Write-Host ("[{0}/{1}] {2}" -f $script:N, $Total, $m) }
 function Ok([string]$m) { Write-Host ("      {0} OK" -f $m) }
@@ -56,20 +60,34 @@ if ($Check) { Write-Host "Режим диагностики: ничего не �
 Step "Проверяем систему"
 if ($env:OS -ne 'Windows_NT') { Fail "нужен Windows (Linux/macOS пока не поддерживаются)" }
 if ($PSVersionTable.PSVersion.Major -lt 5) { Fail "нужен Windows PowerShell 5.1 — запустите install.cmd двойным кликом" }
+if (-not $env:LOCALAPPDATA -or -not [IO.Path]::IsPathRooted($env:LOCALAPPDATA)) { Fail "переменная LOCALAPPDATA пуста или не абсолютная — установщик не может определить каталог данных" }
+if (-not $env:APPDATA -or -not [IO.Path]::IsPathRooted($env:APPDATA)) { Fail "переменная APPDATA пуста или не абсолютная — установщик не может определить каталог настроек" }
 Ok "PowerShell $($PSVersionTable.PSVersion)"
 
 Step "Проверяем Node.js"
-try { $nodeVer = ((& node -v) 2>&1 | Select-Object -First 1) } catch { $nodeVer = $null }
+$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$nodeVer = (& node -v) 2>&1 | Select-Object -First 1
+$ErrorActionPreference = $prev
 if (-not $nodeVer -or "$nodeVer" -notmatch '^v\d+') {
   Fail "Node.js не найден. Скачайте LTS с https://nodejs.org/ru , установите, затем снова запустите install.cmd"
 }
 if ([int](("$nodeVer" -replace '^v', '') -split '\.')[0] -lt 22) {
   Fail "Node.js $nodeVer слишком старый — нужен 22 или новее: https://nodejs.org/ru"
 }
-Ok "Node.js $nodeVer"
+$env:NODE_OPTIONS = if ($env:NODE_OPTIONS) { $env:NODE_OPTIONS + ' --use-system-ca' } else { '--use-system-ca' }
+$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$probe = & node -e "void 0" 2>&1
+$probeCode = $LASTEXITCODE
+$ErrorActionPreference = $prev
+if ($probeCode -ne 0) {
+  Fail "Node.js $nodeVer не принимает --use-system-ca (без него корпоративный сертификат не доверенный) — нужен Node 22.24+ или 23.8+, лучше LTS: https://nodejs.org/ru"
+}
+Ok "Node.js $nodeVer (--use-system-ca поддерживается)"
 
 Step "Проверяем OpenCode"
-try { $ocVer = ((& opencode --version) 2>&1 | Select-Object -First 1) } catch { $ocVer = $null }
+$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$ocVer = (& opencode --version) 2>&1 | Select-Object -First 1
+$ErrorActionPreference = $prev
 if (-not $ocVer) {
   Fail "OpenCode не найден. Установите его по https://opencode.ai/ и настройте провайдера модели, затем снова запустите install.cmd"
 }
@@ -98,26 +116,38 @@ else {
 
 Step "Проверяем конфигурацию клиента eXpress"
 $store = Join-Path $env:APPDATA 'express-cli-nodejs\Config\config.json'
-$storeOk = $false; $storeBroken = $false
+$storeOk = $false; $storeBroken = $false; $storeIncomplete = $false; $cfg = $null
 if (Test-Path $store) {
   try {
     $cfg = Get-Content $store -Raw | ConvertFrom-Json
-    if ($cfg.config.ets_host) { $storeOk = $true }
+    if ($cfg.config.ets_host) { $storeOk = $true } else { $storeIncomplete = $true }
   } catch { $storeBroken = $true }
 }
 if ($storeOk) { Ok "уже есть: $store" }
 elseif ($Check) { Warn "нет готовой конфигурации ($store) — обычный запуск install.cmd создаст её" }
 else {
+  New-Item -ItemType Directory -Force -Path (Split-Path $store) | Out-Null
   if ($storeBroken) {
     Move-Item $store "$store.broken" -Force
-    Warn "старый файл был испорчен — сохранён как $store.broken"
+    Warn "старый файл был нечитаем — сохранён как $store.broken"
   }
-  New-Item -ItemType Directory -Force -Path (Split-Path $store) | Out-Null
   $body = [ordered]@{ config = [ordered]@{
       host = 'express.ibs.ru'; ets_host = 'ru.public.express'
       web_origin = 'https://express.ibs.ru'; qr_register_ets = $true } }
-  [IO.File]::WriteAllText($store, ($body | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
-  Ok "создана: $store"
+  if ($storeIncomplete) {
+    Copy-Item $store "$store.bak" -Force
+    Warn "в конфиге не было ets_host — дописали нужные поля, оригинал сохранён: $store.bak"
+    if ($cfg.config) {
+      foreach ($p in $cfg.config.PSObject.Properties) {
+        if (-not $body.config.Contains($p.Name)) { $body.config[$p.Name] = $p.Value }
+      }
+    }
+    foreach ($p in $cfg.PSObject.Properties) {
+      if ($p.Name -ne 'config' -and -not $body.Contains($p.Name)) { $body[$p.Name] = $p.Value }
+    }
+  }
+  [IO.File]::WriteAllText($store, ($body | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding($false)))
+  if ($storeIncomplete) { Ok "дополнена: $store" } else { Ok "создана: $store" }
 }
 
 Step "Проверяем путь к клиенту в opencode.json"
@@ -155,8 +185,9 @@ if ($tc -ne 0) {
 else { Ok "тесты прошли (журнал: $tlog)" }
 
 Step "Входим в eXpress по QR"
+# 'Not authenticated' тоже содержит 'Authenticated' — сравнение чувствительное к регистру и с начала строки.
 $auth = Invoke-ToolText 'node' @($CliDist, 'auth', 'status')
-$haveToken = ($auth.code -eq 0 -and $auth.text -match 'Authenticated')
+$haveToken = ($auth.code -eq 0 -and $auth.text -cmatch '(?m)^Authenticated')
 if ($Check) {
   if ($haveToken) { Ok "сессия eXpress активна" } else { Warn "нет активной сессии — обычный запуск install.cmd предложит отсканировать QR" }
 }
@@ -178,17 +209,24 @@ else {
     }
     if ($qr.HasExited -and -not $page) { break }
   }
-  if (-not $page) { Fail "страница с QR не появилась (возможно, антивирус/прокси). Журнал: $qrLog" }
+  if (-not $page) {
+    try { if (-not $qr.HasExited) { $qr.Kill() } } catch {}
+    Clear-QrPages
+    Fail "страница с QR не появилась (возможно, антивирус/прокси). Журнал: $qrLog"
+  }
   Note "открываем $page — отсканируйте QR приложением eXpress на телефоне"
   try { Start-Process $page } catch { Warn "не удалось открыть браузер сами: $page" }
   $ok = $false
   for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 5
     $chk = Invoke-ToolText 'node' @($CliDist, 'auth', 'status')
-    if ($chk.code -eq 0 -and $chk.text -match 'Authenticated') { $ok = $true; break }
+    if ($chk.code -eq 0 -and $chk.text -cmatch '(?m)^Authenticated') { $ok = $true; break }
   }
   try { if (-not $qr.HasExited) { $qr.Kill() } } catch {}
-  if (-not $ok) { Fail "скан не получен за 5 минут — запусти install.cmd ещё раз (токен не потерян)" }
+  if (-not $ok) {
+    Clear-QrPages   # убитый процесс не дойдёт до closeQrPage — страница с токеном осталась бы в TEMP
+    Fail "скан не получен за 5 минут — запусти install.cmd ещё раз (токен не потерян)"
+  }
   Ok "сессия eXpress получена"
 }
 
@@ -221,11 +259,20 @@ else {
     $lockFile = Join-Path $DataDir 'watch.lock'
     $before = 0
     if (Test-Path $watchLog) { $before = (Get-Item $watchLog).Length }
-    Note "регистрируем проект в сервисе (одна короткая архивная сессия)…"
-    Push-Location $Root
-    try { $null = Invoke-ToolText 'opencode' @('run', '--archived', '--auto', 'ok') } finally { Pop-Location }
+    Note "регистрируем проект в сервисе (одна короткая архивная сессия, ждём до 3 минут)…"
+    $job = Start-Job -WorkingLocation $Root -ArgumentList $Root -ScriptBlock {
+      param($root)
+      Set-Location $root
+      & opencode run --archived --auto 'ok' 2>&1 | Out-Null
+    }
+    if (-not (Wait-Job $job -Timeout 180)) {
+      Warn "архивная сессия не завершилась за 3 минуты — проверь, что в OpenCode настроен провайдер модели; продолжаем без неё"
+      try { Stop-Job $job } catch {}
+    }
+    try { Receive-Job $job -ErrorAction SilentlyContinue | Out-Null } catch {}
+    try { Remove-Job $job -Force -ErrorAction SilentlyContinue } catch {}
     $seen = $false
-    for ($i = 0; $i -lt 36 -and -not $seen; $i++) {
+    for ($i = 0; $i -lt 24 -and -not $seen; $i++) {
       Start-Sleep -Seconds 5
       if ((Test-Path $lockFile) -and ((Get-Date) - (Get-Item $lockFile).LastWriteTime).TotalSeconds -lt 150) { $seen = $true }
       if ((Test-Path $watchLog) -and (Get-Item $watchLog).Length -gt $before) {
@@ -251,6 +298,6 @@ if (Test-Path $stateFile) {
 Note "журнал часового: $watchLog"
 Note "диагностика: powershell -File install.ps1 -Check   и   node scripts\watch-smoke.mjs"
 Note "управление с телефона: /stop — пауза, /start — возобновить"
-if (-not (Test-Path $CliDist)) { Note "если токен пропадёт (смена пароля): node tools\express-cli\dist\index.js auth qr" }
+Note "если вход пропадёт (смена пароля, отзыв сессий): powershell -File install.ps1 — он предложит отсканировать QR"
 Write-Host "Установка завершена: шагов пройдено $script:N из $Total."
 exit 0

@@ -1,5 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { patchMcpPath } from '../../scripts/set-mcp-path.mjs';
 import { mergeStates, moveRuntime } from '../../scripts/move-watch-state.mjs';
 import { pauseWatch } from '../../scripts/pause-watch.mjs';
@@ -71,4 +73,29 @@ test('pauseWatch: ставит paused=true, сохраняет seen/канал, 
   const p2 = join(d, 'new', 'state.json');
   assert.deepEqual(pauseWatch(p2), { wasPaused: false, created: true });
   assert.equal(JSON.parse(readFileSync(p2, 'utf8')).paused, true);
+});
+
+test('set-mcp-path CLI: повторная смена пути не перетирает оригинал в .bak', () => {
+  const cli = fileURLToPath(new URL('../../scripts/set-mcp-path.mjs', import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), 'ew-mcppath-'));
+  const file = join(root, 'opencode.json');
+  const original = '{\n  "mcp": { "express": { "command": ["node", "C:\\\\orig\\\\tools\\\\express-cli\\\\dist\\\\index.js", "mcp"] } }\n}\n';
+  writeFileSync(file, original);
+  const r1 = spawnSync(process.execPath, [cli, root], { encoding: 'utf8' });
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.ok(readFileSync(file, 'utf8').includes('tools'), 'путь клона записан');
+  assert.equal(readFileSync(file + '.bak', 'utf8'), original, '.bak = оригинал');
+  writeFileSync(file, original.replace('C:\\\\orig', 'C:\\\\second'));   // имитация промежуточного состояния
+  const r2 = spawnSync(process.execPath, [cli, root], { encoding: 'utf8' });
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.ok(readFileSync(file, 'utf8').includes('tools'));
+  assert.equal(readFileSync(file + '.bak', 'utf8'), original, '.bak всё ещё оригинал, а не промежуточный');
+});
+
+test('install.ps1: проверка сессии не путает «Not authenticated» с авторизованным (регистр/начало строки)', () => {
+  const src = readFileSync(fileURLToPath(new URL('../../install.ps1', import.meta.url)), 'utf8').replace(/^\uFEFF/, '');
+  assert.doesNotMatch(src, /-match\s+'Authenticated'/, 'осталась регистронезависимая проверка — ловит «Not authenticated»');
+  assert.equal((src.match(/-cmatch '\(\?m\)\^Authenticated'/g) || []).length, 2, 'обе проверки — чувствительные и с начала строки');
+  const yes = 'Authenticated. Token expires in 8 h.'; const no = 'Not authenticated. Use `express auth import <token>` to login.';
+  assert.equal(/^Authenticated/m.test(yes), true); assert.equal(/^Authenticated/m.test(no), false);
 });

@@ -1,9 +1,18 @@
-import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync, appendFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync, appendFileSync, copyFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const read = (p) => { try { return JSON.parse(String(readFileSync(p, 'utf8')).replace(/^\uFEFF/, '')); } catch { return null; } };
 const MAX_SEEN = 500;
+
+// Клон на D:, каталог данных на C: — renameSync даёт EXDEV; тогда копируем и убираем оригинал.
+function moveFile(from, to) {
+  try { renameSync(from, to); return; }
+  catch (e) {
+    if (e && ['EXDEV', 'EPERM', 'EBUSY', 'EACCES'].includes(e.code)) { copyFileSync(from, to); rmSync(from, { force: true }); return; }
+    throw e;
+  }
+}
 
 export function mergeStates(dataRaw, legacyRaw) {
   if (!legacyRaw) return { state: dataRaw, changed: false };
@@ -32,26 +41,26 @@ export function moveRuntime({ pluginDir, dataDir }) {
   const pState = join(pluginDir, 'state.json'); const dState = join(dataDir, 'state.json');
   if (existsSync(pState)) {
     const legacy = read(pState); const data = read(dState);
-    if (!data) { renameSync(pState, dState); moved.push('state.json'); }
+    if (!data) { moveFile(pState, dState); moved.push('state.json'); }
     else {
       writeFileSync(dState, JSON.stringify(mergeStates(data, legacy).state));
-      renameSync(pState, pState + '.legacy'); merged.push('state.json');
+      moveFile(pState, pState + '.legacy'); merged.push('state.json');
     }
   }
 
   const pLog = join(pluginDir, 'watch.log'); const dLog = join(dataDir, 'watch.log');
   if (existsSync(pLog)) {
-    if (!existsSync(dLog)) { renameSync(pLog, dLog); moved.push('watch.log'); }
+    if (!existsSync(dLog)) { moveFile(pLog, dLog); moved.push('watch.log'); }
     else {
       appendFileSync(dLog, '\n=== legacy watch.log (каталог плагина) ===\n' + readFileSync(pLog, 'utf8'));
-      renameSync(pLog, pLog + '.legacy'); merged.push('watch.log');
+      moveFile(pLog, pLog + '.legacy'); merged.push('watch.log');
     }
   }
 
   const pLock = join(pluginDir, 'watch.lock'); const dLock = join(dataDir, 'watch.lock');
   if (existsSync(pLock)) {
-    if (!existsSync(dLock)) { renameSync(pLock, dLock); moved.push('watch.lock'); }
-    else { renameSync(pLock, pLock + '.legacy'); merged.push('watch.lock'); }
+    if (!existsSync(dLock)) { moveFile(pLock, dLock); moved.push('watch.lock'); }
+    else { moveFile(pLock, pLock + '.legacy'); merged.push('watch.lock'); }
   }
   return { moved, merged };
 }

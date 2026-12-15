@@ -23,6 +23,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!existsSync(file)) { console.error('нет файла ' + file); process.exit(2); }
   const r = patchMcpPath(readFileSync(file, 'utf8'), root);
   if (!r.found) { console.error('в opencode.json нет пути к tools/express-cli/dist/index.js (секция mcp.express)'); process.exit(3); }
-  if (r.changed && !dry) { copyFileSync(file, file + '.bak'); writeFileSync(file, r.text); }
+  if (r.changed && !dry) {
+    if (!existsSync(file + '.bak')) copyFileSync(file, file + '.bak');   // оригинал сохраняем один раз
+    writeFileSync(file, r.text);
+  }
   console.log(JSON.stringify({ changed: dry ? false : r.changed, needChange: r.changed, was: r.current, now: r.want }));
 }
