@@ -1,7 +1,14 @@
-export const SELF_PREFIX = '⚡ opencode: ';
+import { createHash } from 'node:crypto';
+
+export const SELF_PREFIX = '⚡ **OpenCode:** ';
+export const POLL_ACTIVE_MS = 10_000;
+export const POLL_IDLE_MS = 40_000;
+export const ACTIVE_WINDOW_MS = 300_000;
 
 export function isSelf(body) {
-  return typeof body === 'string' && body.startsWith(SELF_PREFIX);
+  if (typeof body !== 'string') return false;
+  const norm = body.trim().toLowerCase().replaceAll('*', '');
+  return norm.startsWith('⚡ opencode:');
 }
 
 export function selectNew(messages, seen) {
@@ -19,11 +26,26 @@ export function selectNew(messages, seen) {
 
 export function parseControl(text) {
   const t = String(text ?? '').trim().toLowerCase();
-  if (t === 'сторож стоп') return 'stop';
-  if (t === 'сторож старт') return 'start';
+  if (t === '/stop') return 'stop';
+  if (t === '/start') return 'start';
   return null;
 }
 
 export function needsRefresh(expiresAtMs, nowMs, marginMs) {
   return expiresAtMs == null || expiresAtMs - nowMs < marginMs;
+}
+
+export function dedupe(list) {
+  return [...new Set(list)];
+}
+
+export function nextDelay(now, lastActivityAt, opts = {}) {
+  const { activeMs = POLL_ACTIVE_MS, idleMs = POLL_IDLE_MS, windowMs = ACTIVE_WINDOW_MS } = opts;
+  return now - (lastActivityAt || 0) < windowMs ? activeMs : idleMs;
+}
+
+export function machineTag(hostname, hash) {
+  const h = String(hostname ?? '');
+  if (h.length <= 16) return h;
+  return hash ?? createHash('sha256').update(h).digest('hex').slice(0, 8);
 }

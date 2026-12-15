@@ -1,23 +1,46 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { isSelf, selectNew, parseControl, needsRefresh, SELF_PREFIX } from '../../.opencode/plugins/express-watch/core.mjs';
+import { isSelf, selectNew, parseControl, needsRefresh, dedupe, nextDelay, machineTag, SELF_PREFIX } from '../../.opencode/plugins/express-watch/core.mjs';
 const msg = (id, body, extra = {}) => ({ sync_id: id, body, sender: '860bf8b7-d8a6-53a7-ae85-fec227e8f3a8', inserted_at: '2026-12-14T18:08:10Z', decrypted: true, type: 'text', ...extra });
-test('isSelf только по префиксу', () => { assert.equal(isSelf(SELF_PREFIX + 'раз'), true); assert.equal(isSelf('Привет'), false); assert.equal(isSelf(null), false); });
+test('isSelf толерантно: старый и жирный префиксы, любой регистр; чужое — false', () => {
+  assert.equal(isSelf('⚡ opencode: раз'), true);
+  assert.equal(isSelf('⚡ **OpenCode:** раз'), true);
+  assert.equal(isSelf('⚡ **opencode:** раз'), true);
+  assert.equal(isSelf(SELF_PREFIX + 'раз'), true);
+  assert.equal(isSelf('Привет'), false);
+  assert.equal(isSelf('опенкоде:'), false);
+  assert.equal(isSelf(null), false);
+});
 test('selectNew режет seen, служебное, пустые, свои; невиданное возвращает (baseline — дело вызывающего)', () => {
   const msgs = [msg('a', 'команда'), msg('b', SELF_PREFIX + 'ок'), msg('c', null), msg('d', 'шифр', { decrypted: false }), msg('e', 'картинка', { type: 'file' })];
   assert.deepEqual(selectNew(msgs, []).map(m => m.sync_id), ['a']);       // baseline-режим: всё в seen, но НЕ исполняется — см. Task 3
   assert.deepEqual(selectNew(msgs, ['a']).map(m => m.sync_id), []);       // 'a' уже виден
   assert.deepEqual(selectNew(msgs, ['x']).map(m => m.sync_id), ['a']);
 });
-test('parseControl точные фразы, регистронезависимо, по всему тексту', () => {
-  assert.equal(parseControl('сторож стоп'), 'stop'); assert.equal(parseControl(' СТОРОЖ СТАРТ '), 'start');
-  assert.equal(parseControl('сторож стоп пожалуйста'), null); assert.equal(parseControl('привет'), null);
+test('parseControl: только /stop и /start (trim, регистр); старое и частичное — null', () => {
+  assert.equal(parseControl('/stop'), 'stop'); assert.equal(parseControl('/start'), 'start');
+  assert.equal(parseControl(' /START '), 'start');
+  assert.equal(parseControl('сторож стоп'), null); assert.equal(parseControl('СТОРОЖ СТАРТ'), null);
+  assert.equal(parseControl('/stop пожалуйста'), null); assert.equal(parseControl('привет'), null);
 });
 test('control-команды извлекаются из fresh, а не из seen (пауза обратима)', () => {
-  const msgs = [msg('a', 'СТОРОЖ СТАРТ'), msg('b', 'обычная команда')];
+  const msgs = [msg('a', '/START'), msg('b', 'обычная команда')];
   const fresh = selectNew(msgs, []);
   const controls = fresh.map((m) => ({ id: m.sync_id, c: parseControl(m.body) })).filter((x) => x.c !== null);
   assert.deepEqual(controls, [{ id: 'a', c: 'start' }]);                    // parseControl не 'seen'-фильтром подавляется
   fresh.forEach((m) => { assert.ok(m.sync_id !== 'a' || parseControl(m.body) === 'start'); }); // a дошёл до dispatch
+});
+test('dedupe сохраняет первое вхождение', () => {
+  assert.deepEqual(dedupe(['a', 'b', 'a']), ['a', 'b']);
+  assert.deepEqual(dedupe([]), []);
+});
+test('nextDelay: после активности — активный интервал, за окном — простой', () => {
+  const o = { activeMs: 10, idleMs: 40, windowMs: 300 };
+  assert.equal(nextDelay(60_000, 0, o), 40);
+  assert.equal(nextDelay(60_000, 59_900, o), 10);
+});
+test('machineTag: короткий hostname как есть, длинный — 8 hex sha256', () => {
+  assert.equal(machineTag('SKUSAKIN-PC'), 'SKUSAKIN-PC');
+  assert.match(machineTag('оченьдлинноехостимякорпорации'), /^[0-9a-f]{8}$/);
 });
 test('needsRefresh', () => {
   assert.equal(needsRefresh(1000_000, 1_000_000 - 59 * 60_000, 60 * 60_000), true);   // до истечения < 60 мин
