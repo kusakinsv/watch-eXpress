@@ -1,7 +1,7 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, statSync, utimesSync } from 'node:fs'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
 import { readFileSync as rf } from 'node:fs';
-import { parseAuthStatus, startupPlan, setPaused } from '../../scripts/watch-session.mjs';
+import { parseAuthStatus, startupPlan, setPaused, sessionToken, lockHolder, claimWatcherLock, touchWatcherLock, releaseWatcherLock } from '../../scripts/watch-session.mjs';
 
 const msgState = (over = {}) => ({ seen: ['a'], paused: false, baseline: true, lastToastAt: 1, lastActivityAt: 2, watchChatId: 'chat-1', ...over });
 
@@ -58,6 +58,91 @@ test('/watch-express: канал проверяется на живость ВС
   assert.match(cmd, /всегда/i, 'ensure вызывается и при needChannel=false');
   assert.match(cmd, /chats info/, 'живость — по chat_info, а не по наличию id');
   assert.match(cmd, /dropped/, 'покинутый канал не должен молча оставаться в state.json');
+});
+
+test('/watch-express: /stop — пауза, /start — возобновление, один часовой на машину', () => {
+  const cmd = rf(new URL('../../.opencode/command/watch-express.md', import.meta.url), 'utf8');
+  assert.match(cmd, /часовой на паузе/, '/stop отвечает «на паузе», а не «остановлено»');
+  assert.match(cmd, /часовой активен/, '/start возобновляет');
+  assert.doesNotMatch(cmd, /слежение остановлено/, 'старое «слежение остановлено» на /stop больше не используется');
+  assert.match(cmd, /heartbeat/, 'цикл продлевает замок часового');
+  assert.match(cmd, /blocked/, 'вторая сессия не встаёт вторым часовым');
+  assert.match(cmd, /watch-session\.mjs stop/, 'выход отпускает замок');
+});
+
+test('sessionToken: session:<OPENCODE_SESSION_ID>, без неё — session:manual', () => {
+  assert.equal(sessionToken({ OPENCODE_SESSION_ID: 'ses_x' }), 'session:ses_x');
+  assert.equal(sessionToken({}), 'session:manual');
+  assert.equal(sessionToken(undefined), 'session:manual');
+});
+
+test('lockHolder: различает сессию и фоновый плагин', () => {
+  assert.deepEqual(lockHolder('session:ses_x'), { by: 'session', id: 'ses_x' });
+  assert.deepEqual(lockHolder('1234-abcd'), { by: 'background', id: '1234-abcd' });
+  assert.equal(lockHolder(''), null);
+  assert.equal(lockHolder(null), null);
+});
+
+const lockPath = () => join(mkdtempSync(join(tmpdir(), 'ew-lock-')), 'watch.lock');
+
+test('claimWatcherLock: свободный замок захватывается, тот же токен — повторно ок', () => {
+  const lockFile = lockPath();
+  const r1 = claimWatcherLock({ lockFile, token: 'session:a' });
+  assert.equal(r1.acquired, true);
+  assert.equal(readFileSync(lockFile, 'utf8'), 'session:a');
+  assert.equal(claimWatcherLock({ lockFile, token: 'session:a' }).acquired, true);
+});
+
+test('claimWatcherLock: другая сессия при свежем замке получает blocked с владельцем', () => {
+  const lockFile = lockPath();
+  claimWatcherLock({ lockFile, token: 'session:A' });
+  const r = claimWatcherLock({ lockFile, token: 'session:B', nowMs: Date.now() + 5000 });
+  assert.equal(r.acquired, false);
+  assert.equal(r.by, 'session');
+  assert.equal(r.id, 'A');
+  assert.ok(r.ageMs >= 4000 && r.ageMs < 60000, 'ageMs=' + r.ageMs);
+  assert.equal(readFileSync(lockFile, 'utf8'), 'session:A');
+});
+
+test('claimWatcherLock: session-замок протухает через 10 мин, фоновый — через 150 с', () => {
+  const sLock = lockPath();
+  claimWatcherLock({ lockFile: sLock, token: 'session:A' });
+  assert.equal(claimWatcherLock({ lockFile: sLock, token: 'session:B', nowMs: Date.now() + 300_000 }).acquired, false, '5 мин — сессия ещё жива');
+  assert.equal(claimWatcherLock({ lockFile: sLock, token: 'session:B', nowMs: Date.now() + 700_000 }).acquired, true, '10+ мин — перехват');
+
+  const bLock = lockPath();
+  claimWatcherLock({ lockFile: bLock, token: 'pid-rand' });
+  const fresh = claimWatcherLock({ lockFile: bLock, token: 'session:B', nowMs: Date.now() + 10_000 });
+  assert.equal(fresh.acquired, false); assert.equal(fresh.by, 'background'); assert.equal(fresh.id, 'pid-rand');
+  assert.equal(claimWatcherLock({ lockFile: bLock, token: 'session:B', nowMs: Date.now() + 200_000 }).acquired, true, 'фоновый протух >150 с');
+});
+
+test('touchWatcherLock: продлевает свой замок, чужой/отсутствующий — false и не трогает', () => {
+  const lockFile = lockPath();
+  claimWatcherLock({ lockFile, token: 'session:A' });
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lockFile, old, old);
+  assert.equal(touchWatcherLock({ lockFile, token: 'session:A' }), true);
+  assert.ok(statSync(lockFile).mtimeMs > Date.now() - 5000, 'mtime освежён');
+  assert.equal(touchWatcherLock({ lockFile, token: 'session:B' }), false);
+  assert.equal(readFileSync(lockFile, 'utf8'), 'session:A');
+  assert.equal(touchWatcherLock({ lockFile: lockPath(), token: 'session:A' }), false);
+});
+
+test('releaseWatcherLock: удаляет только свой замок', () => {
+  const lockFile = lockPath();
+  claimWatcherLock({ lockFile, token: 'session:A' });
+  assert.equal(releaseWatcherLock({ lockFile, token: 'session:B' }), false);
+  assert.equal(readFileSync(lockFile, 'utf8'), 'session:A');
+  assert.equal(releaseWatcherLock({ lockFile, token: 'session:A' }), true);
+  assert.equal(existsSync(lockFile), false);
+  assert.equal(releaseWatcherLock({ lockFile, token: 'session:A' }), false);
+});
+
+test('плагин не отбирает session-замок через 150 с (сессия может думать минутами)', () => {
+  const src = rf(new URL('../../.opencode/plugins/express-watch/index.ts', import.meta.url), 'utf8');
+  assert.match(src, /SESSION_LOCK_STALE_MS\s*=\s*600_000/);
+  assert.match(src, /session:/);
 });
 
 test('фоновый часовой выключен по умолчанию (иначе исполнит команду вместе с сессией дважды)', () => {

@@ -83,6 +83,16 @@ function execPrompt(cmd: string, chatId: string): string {
 // idle instance takes it over on its next tick.
 const LOCK = join(DIR, "watch.lock");
 const LOCK_STALE_MS = 150_000;
+// Сессия-часовой (watch-session.mjs) держит тот же замок с токеном `session:<id>` и продлевает
+// его раз в LLM-круг (~60 с, а на длинной команде — минуты): такой замок протухает через 10 мин.
+const SESSION_LOCK_STALE_MS = 600_000;
+const lockStaleMs = (): number => {
+  try {
+    return readFileSync(LOCK, "utf8").startsWith("session:") ? SESSION_LOCK_STALE_MS : LOCK_STALE_MS;
+  } catch {
+    return LOCK_STALE_MS;
+  }
+};
 
 export default Plugin.define({
   id: "express-watch",
@@ -98,7 +108,7 @@ export default Plugin.define({
     let lockToken: string | null = null;
     const tryAcquire = (): void => {
       const token = `${process.pid}-${Math.random().toString(36).slice(2)}`;
-      if (tryClaimLock(LOCK, token, Date.now(), LOCK_STALE_MS)) {
+      if (tryClaimLock(LOCK, token, Date.now(), lockStaleMs())) {
         lockToken = token;
         logLine(LOG, "lock acquired");
         // stale-takeover: предыдущий держатель мог продвинуть seen/watchChatId — берём его состояние
